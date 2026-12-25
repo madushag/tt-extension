@@ -45,6 +45,7 @@ export interface TickerQuote {
 	bid: number | null;
 	mid: number | null;
 	ask: number | null;
+	dividendYield: number | null;
 }
 
 export type TickerQuotes = Record<string, TickerQuote | null>;

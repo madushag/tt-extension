@@ -629,6 +629,15 @@ function renderAccountCard(
 			row.appendChild(labelEl);
 			row.appendChild(rightGroup);
 			sharesSection.appendChild(row);
+
+			if (quote && shares > 0 && quote.dividendYield !== null) {
+				const monthlyInterest = (shares * quote.price * quote.dividendYield) / 12;
+				const yieldPct = (quote.dividendYield * 100).toFixed(2);
+				const interestEl = document.createElement('div');
+				interestEl.className = 'share-interest';
+				interestEl.textContent = `Est. ${formatCurrency(monthlyInterest)}/mo (${yieldPct}% yield)`;
+				sharesSection.appendChild(interestEl);
+			}
 		}
 
 		card.appendChild(sharesSection);

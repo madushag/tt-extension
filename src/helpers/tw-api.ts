@@ -29,6 +29,18 @@ interface TwMarketDataResponse {
 	};
 }
 
+interface TwMarketMetricItem {
+	symbol?: string;
+	'dividend-yield'?: string | number;
+	'annual-dividend-per-share'?: string | number;
+}
+
+interface TwMarketMetricsResponse {
+	data?: {
+		items?: TwMarketMetricItem[];
+	};
+}
+
 export class TwAuthError extends Error {
 	constructor(message = 'Unauthorized') {
 		super(message);
@@ -225,8 +237,19 @@ export async function fetchTickerQuotes(
 
 	try {
 		const query = encodeURIComponent(tickers.join(','));
-		const payload = await twGet<TwMarketDataResponse>(`/market-data/by-type?equity=${query}`);
-		for (const item of payload.data?.items ?? []) {
+		const [marketPayload, metricsPayload] = await Promise.all([
+			twGet<TwMarketDataResponse>(`/market-data/by-type?equity=${query}`),
+			twGet<TwMarketMetricsResponse>(`/market-metrics?symbols=${query}`).catch(() => null)
+		]);
+
+		const metricsBySymbol = new Map<string, TwMarketMetricItem>();
+		for (const metric of metricsPayload?.data?.items ?? []) {
+			if (metric.symbol) {
+				metricsBySymbol.set(metric.symbol, metric);
+			}
+		}
+
+		for (const item of marketPayload.data?.items ?? []) {
 			if (!item.symbol) continue;
 			const bid = parsePositivePrice(item.bid);
 			const ask = parsePositivePrice(item.ask);
@@ -238,7 +261,11 @@ export async function fetchTickerQuotes(
 				ask ??
 				parsePositivePrice(item.close);
 			if (price !== null) {
-				quotes[item.symbol] = { price, bid, mid, ask };
+				const metric = metricsBySymbol.get(item.symbol);
+				const rawYield = parsePositivePrice(metric?.['dividend-yield']);
+				const annualDiv = parsePositivePrice(metric?.['annual-dividend-per-share']);
+				const dividendYield = rawYield ?? (annualDiv ? annualDiv / price : null);
+				quotes[item.symbol] = { price, bid, mid, ask, dividendYield };
 			}
 		}
 	} catch {

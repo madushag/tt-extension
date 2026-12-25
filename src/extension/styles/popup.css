@@ -8,7 +8,7 @@ body {
 	width: 100%;
 	min-width: 280px;
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-	font-size: 12px;
+	font-size: 14px;
 	color: #e5e7eb;
 	background-color: #121214;
 }
@@ -23,15 +23,15 @@ body {
 }
 
 .title {
-	font-size: 13px;
+	font-size: 15px;
 	font-weight: 600;
 	letter-spacing: 0.01em;
 	color: #f4f4f5;
 }
 
 .refresh-btn {
-	padding: 4px 10px;
-	font-size: 11px;
+	padding: 5px 11px;
+	font-size: 13px;
 	font-weight: 500;
 	color: #e4e4e7;
 	background-color: #26262b;
@@ -83,7 +83,7 @@ body {
 	background-color: #1b1b1f;
 	border: 1px solid #2b2b30;
 	border-radius: 4px;
-	padding: 9px 11px;
+	padding: 10px 12px;
 }
 
 .account-card.dragging {
@@ -107,7 +107,7 @@ body {
 }
 
 .drag-handle {
-	font-size: 11px;
+	font-size: 13px;
 	letter-spacing: -1px;
 	color: #52525b;
 	user-select: none;
@@ -123,13 +123,13 @@ body {
 }
 
 .account-name {
-	font-size: 12px;
+	font-size: 14px;
 	font-weight: 600;
 	color: #f4f4f5;
 }
 
 .account-number {
-	font-size: 11px;
+	font-size: 13px;
 	font-variant-numeric: tabular-nums;
 	color: #8e8e98;
 }
@@ -156,7 +156,7 @@ body {
 
 .metric-row-highlight .metric-value {
 	color: #34c759;
-	font-size: 13px;
+	font-size: 15px;
 }
 
 .metric-row-highlight.metric-warning .metric-value {
@@ -173,8 +173,8 @@ body {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
-	padding: 2px 0;
-	font-size: 11px;
+	padding: 3px 0;
+	font-size: 13px;
 	color: #a1a1aa;
 }
 
@@ -190,9 +190,17 @@ body {
 	color: #e4e4e7;
 }
 
+.share-interest {
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: #4ea96b;
+	margin-top: -1px;
+	margin-bottom: 4px;
+}
+
 .buy-btn {
-	padding: 2px 7px;
-	font-size: 10px;
+	padding: 3px 9px;
+	font-size: 12px;
 	font-weight: 600;
 	color: #1a1a1f;
 	background-color: #e8804f;
@@ -207,14 +215,14 @@ body {
 
 .order-panel {
 	margin-top: 8px;
-	padding: 8px;
+	padding: 10px;
 	background-color: #141417;
 	border: 1px solid #32323a;
 	border-radius: 4px;
 }
 
 .order-panel-header {
-	font-size: 12px;
+	font-size: 14px;
 	font-weight: 600;
 	color: #f4f4f5;
 	margin-bottom: 8px;
@@ -237,7 +245,7 @@ body {
 	align-items: baseline;
 	padding: 4px 0;
 	border-bottom: 1px solid #222228;
-	font-size: 11px;
+	font-size: 13px;
 }
 
 .order-detail-label {
@@ -259,7 +267,7 @@ body {
 .order-warning-box {
 	margin-top: 6px;
 	padding: 6px 8px;
-	font-size: 11px;
+	font-size: 13px;
 	color: #e4e4e7;
 	background-color: #1c1a14;
 	border: 1px solid #8a6d2b;
@@ -277,15 +285,15 @@ body {
 	display: flex;
 	flex-direction: column;
 	gap: 3px;
-	font-size: 10px;
+	font-size: 12px;
 	color: #a1a1aa;
 }
 
 .order-input,
 .order-select {
 	width: 100%;
-	padding: 4px 6px;
-	font-size: 12px;
+	padding: 5px 7px;
+	font-size: 14px;
 	font-variant-numeric: tabular-nums;
 	color: #f4f4f5;
 	background-color: #1e1e23;
@@ -313,7 +321,7 @@ body {
 }
 
 .quote-label {
-	font-size: 9px;
+	font-size: 11px;
 	color: #9ca3af;
 }
 
@@ -344,8 +352,8 @@ body {
 .quote-slider::-webkit-slider-thumb {
 	-webkit-appearance: none;
 	appearance: none;
-	width: 10px;
-	height: 10px;
+	width: 12px;
+	height: 12px;
 	border-radius: 50%;
 	background-color: #f4f4f5;
 	border: 2px solid #4ea96b;
@@ -354,7 +362,7 @@ body {
 
 .quote-val-btn {
 	padding: 0;
-	font-size: 11px;
+	font-size: 13px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 	color: #e4e4e7;
@@ -377,7 +385,7 @@ body {
 }
 
 .order-preview {
-	font-size: 11px;
+	font-size: 13px;
 	color: #a1a1aa;
 	margin-bottom: 8px;
 	line-height: 1.35;
@@ -398,8 +406,8 @@ body {
 
 .order-btn {
 	flex: 1;
-	padding: 4px 6px;
-	font-size: 11px;
+	padding: 6px 8px;
+	font-size: 13px;
 	font-weight: 500;
 	border-radius: 3px;
 	cursor: pointer;
@@ -434,8 +442,8 @@ body {
 
 .account-status {
 	margin-top: 6px;
-	padding: 5px 8px;
-	font-size: 11px;
+	padding: 6px 9px;
+	font-size: 13px;
 	font-weight: 500;
 	border: 1px solid;
 	border-radius: 3px;
@@ -459,7 +467,7 @@ body {
 }
 
 .updated-at {
-	font-size: 11px;
+	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 	color: #71717a;
 }
