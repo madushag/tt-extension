@@ -100,7 +100,7 @@ This extension does **not** operate a developer collection service and includes 
 
 That data is processed in the browser and, where noted above, stored in Chrome local storage on this device (account identifiers, per-account settings, cooldowns, and uncertain-order records). Non-account preferences may sync through Chrome sync. Chrome notifications are shown on this device and omit account names, balances, and order IDs.
 
-The extension communicates with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session. Older versions synced Auto-Invest toggles and target tickers; on update, target tickers are moved to local storage, synced Auto-Invest toggles are deleted, and Auto-Invest must be re-enabled with consent.
+The extension communicates with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session.
 
 ---
 
