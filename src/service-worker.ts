@@ -27,7 +27,7 @@ function notifyExcessCash(account: AccountExcessCash): void {
 		type: 'basic',
 		iconUrl: 'icons/icon_128x128.png',
 		title: `${account.accountName}: ${currencyFormatter.format(account.excessCashBalance)} idle`,
-		message: 'Put this excess cash to work in SGOV or VBIL.'
+		message: 'Put this excess cash to work in VBIL.'
 	});
 }
 

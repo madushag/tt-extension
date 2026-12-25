@@ -370,9 +370,12 @@ function renderOrderPanel(
 		}
 
 		headerAccent.textContent = `${qty} ${symbol} BUY STOCK`;
-		previewEl.innerHTML = '';
-		previewEl.className = 'order-preview';
-		previewEl.textContent = 'Validating order (dry-run)...';
+		if (previewEl.childElementCount === 0) {
+			previewEl.className = 'order-preview';
+			previewEl.textContent = 'Validating order (dry-run)...';
+		} else {
+			previewEl.classList.add('order-preview-loading');
+		}
 
 		try {
 			const result = await dryRunEquityBuyOrder(
@@ -525,6 +528,8 @@ function renderAccountCard(
 		saveAccountOrder(listEl);
 	});
 
+	const isNegative = account.excessCashBalance < 0;
+
 	const header = document.createElement('div');
 	header.className = 'account-header';
 
@@ -540,8 +545,14 @@ function renderAccountCard(
 	nameEl.className = 'account-name';
 	nameEl.textContent = account.accountName;
 
+	const badgeEl = document.createElement('span');
+	badgeEl.className = isNegative ? 'status-badge status-badge-warning' : 'status-badge status-badge-ok';
+	badgeEl.textContent = isNegative ? '!' : '✓';
+	badgeEl.title = isNegative ? 'Using margin — accruing interest' : 'No margin used — in good standing';
+
 	titleGroup.appendChild(gripEl);
 	titleGroup.appendChild(nameEl);
+	titleGroup.appendChild(badgeEl);
 
 	const numberEl = document.createElement('span');
 	numberEl.className = 'account-number';
@@ -555,7 +566,6 @@ function renderAccountCard(
 	card.appendChild(createMetricRow('Futures Overnight Margin', account.futuresOvernightMargin));
 	card.appendChild(createMetricRow('Crypto Margin', account.cryptoMargin));
 
-	const isNegative = account.excessCashBalance < 0;
 	card.appendChild(createMetricRow('Excess Cash Balance', account.excessCashBalance, true, isNegative));
 
 	const orderContainer = document.createElement('div');
@@ -644,11 +654,6 @@ function renderAccountCard(
 	}
 
 	card.appendChild(orderContainer);
-
-	const statusEl = document.createElement('div');
-	statusEl.className = isNegative ? 'account-status account-status-warning' : 'account-status account-status-ok';
-	statusEl.textContent = isNegative ? 'Using margin — accruing interest' : 'No margin used — in good standing';
-	card.appendChild(statusEl);
 
 	return card;
 }
