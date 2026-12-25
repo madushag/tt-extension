@@ -1,12 +1,26 @@
-import { ACCOUNT_ORDER_STORAGE_KEY, TARGET_TICKERS } from './helpers/constants.js';
+import {
+	ACCOUNT_ORDER_STORAGE_KEY,
+	NON_BLOCKING_ORDER_WARNING_CODES,
+	TARGET_TICKERS
+} from './helpers/constants.js';
 import {
 	createTabTwGet,
+	createTabTwPost,
+	dryRunEquityBuyOrder,
 	fetchAllAccountExcessCash,
-	fetchTickerPrices,
+	fetchSingleAccountExcessCash,
+	fetchTickerQuotes,
 	findTastytradeTabId,
+	submitEquityBuyOrder,
 	TwAuthError
 } from './helpers/tw-api.js';
-import type { AccountExcessCash, TickerPrices } from './types/tw.js';
+import type {
+	AccountExcessCash,
+	TickerQuote,
+	TickerQuotes,
+	TwOrderType,
+	TwTimeInForce
+} from './types/tw.js';
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
 	style: 'currency',
@@ -111,10 +125,391 @@ function initDragAndDrop(listEl: HTMLElement): void {
 	});
 }
 
+function createOrderDetailRow(
+	label: string,
+	valueText: string,
+	suffixText?: string,
+	suffixClass?: string
+): HTMLDivElement {
+	const row = document.createElement('div');
+	row.className = 'order-detail-row';
+
+	const labelEl = document.createElement('span');
+	labelEl.className = 'order-detail-label';
+	labelEl.textContent = label;
+
+	const valueWrap = document.createElement('span');
+	valueWrap.className = 'order-detail-value';
+	valueWrap.textContent = valueText;
+
+	if (suffixText) {
+		const suffixEl = document.createElement('span');
+		suffixEl.className = suffixClass || 'order-debit-tag';
+		suffixEl.textContent = ` ${suffixText}`;
+		valueWrap.appendChild(suffixEl);
+	}
+
+	row.appendChild(labelEl);
+	row.appendChild(valueWrap);
+	return row;
+}
+
+function renderOrderPanel(
+	account: AccountExcessCash,
+	symbol: string,
+	defaultQty: number,
+	quote: TickerQuote,
+	tabId: number,
+	onClose: () => void,
+	onOrderSubmitted: () => void
+): HTMLDivElement {
+	const panel = document.createElement('div');
+	panel.className = 'order-panel';
+
+	const header = document.createElement('div');
+	header.className = 'order-panel-header';
+	const headerPrefix = document.createTextNode('Confirm ');
+	const headerAccent = document.createElement('span');
+	headerAccent.className = 'order-header-accent';
+	headerAccent.textContent = `${defaultQty} ${symbol} BUY STOCK`;
+	header.appendChild(headerPrefix);
+	header.appendChild(headerAccent);
+	panel.appendChild(header);
+
+	const inputsRow = document.createElement('div');
+	inputsRow.className = 'order-inputs';
+
+	const qtyLabel = document.createElement('label');
+	qtyLabel.className = 'order-field';
+	qtyLabel.textContent = 'Qty';
+	const qtyInput = document.createElement('input');
+	qtyInput.type = 'number';
+	qtyInput.min = '1';
+	qtyInput.step = '1';
+	qtyInput.value = String(defaultQty);
+	qtyInput.className = 'order-input';
+	qtyLabel.appendChild(qtyInput);
+
+	const priceLabel = document.createElement('label');
+	priceLabel.className = 'order-field';
+	priceLabel.textContent = 'Limit Price';
+	const priceInput = document.createElement('input');
+	priceInput.type = 'number';
+	priceInput.min = '0.01';
+	priceInput.step = '0.01';
+	priceInput.value = quote.price.toFixed(2);
+	priceInput.className = 'order-input';
+	priceLabel.appendChild(priceInput);
+
+	inputsRow.appendChild(qtyLabel);
+	inputsRow.appendChild(priceLabel);
+	panel.appendChild(inputsRow);
+
+	const selectsRow = document.createElement('div');
+	selectsRow.className = 'order-inputs';
+
+	const typeLabel = document.createElement('label');
+	typeLabel.className = 'order-field';
+	typeLabel.textContent = 'Order Type';
+	const typeSelect = document.createElement('select');
+	typeSelect.className = 'order-select';
+	for (const opt of ['Limit', 'Market'] as TwOrderType[]) {
+		const optionEl = document.createElement('option');
+		optionEl.value = opt;
+		optionEl.textContent = opt;
+		typeSelect.appendChild(optionEl);
+	}
+	typeLabel.appendChild(typeSelect);
+
+	const tifLabel = document.createElement('label');
+	tifLabel.className = 'order-field';
+	tifLabel.textContent = 'Time in Force';
+	const tifSelect = document.createElement('select');
+	tifSelect.className = 'order-select';
+	for (const opt of ['Day', 'GTC', 'Ext', 'GTC Ext'] as TwTimeInForce[]) {
+		const optionEl = document.createElement('option');
+		optionEl.value = opt;
+		optionEl.textContent = opt;
+		tifSelect.appendChild(optionEl);
+	}
+	tifLabel.appendChild(tifSelect);
+
+	selectsRow.appendChild(typeLabel);
+	selectsRow.appendChild(tifLabel);
+	panel.appendChild(selectsRow);
+
+	let quoteSlider: HTMLInputElement | null = null;
+
+	if (quote.bid !== null || quote.mid !== null || quote.ask !== null) {
+		const quoteBar = document.createElement('div');
+		quoteBar.className = 'quote-bar';
+
+		const labelsRow = document.createElement('div');
+		labelsRow.className = 'quote-row';
+		for (const text of ['BID (OPP)', 'MID', 'ASK (NAT)']) {
+			const span = document.createElement('span');
+			span.className = 'quote-label';
+			span.textContent = text;
+			labelsRow.appendChild(span);
+		}
+		quoteBar.appendChild(labelsRow);
+
+		const trackWrap = document.createElement('div');
+		trackWrap.className = 'quote-track-wrap';
+
+		if (quote.bid !== null && quote.ask !== null && quote.ask > quote.bid) {
+			quoteSlider = document.createElement('input');
+			quoteSlider.type = 'range';
+			quoteSlider.className = 'quote-slider';
+			quoteSlider.min = quote.bid.toFixed(2);
+			quoteSlider.max = quote.ask.toFixed(2);
+			quoteSlider.step = '0.01';
+			const clamped = Math.min(quote.ask, Math.max(quote.bid, quote.price));
+			quoteSlider.value = clamped.toFixed(2);
+			quoteSlider.addEventListener('input', () => {
+				if (!quoteSlider) return;
+				typeSelect.value = 'Limit';
+				priceInput.disabled = false;
+				priceInput.value = Number.parseFloat(quoteSlider.value).toFixed(2);
+				scheduleDryRun();
+			});
+			trackWrap.appendChild(quoteSlider);
+		} else {
+			const staticTrack = document.createElement('div');
+			staticTrack.className = 'quote-static-track';
+			trackWrap.appendChild(staticTrack);
+		}
+		quoteBar.appendChild(trackWrap);
+
+		const valuesRow = document.createElement('div');
+		valuesRow.className = 'quote-row';
+
+		const quoteItems: Array<{ value: number | null; isMid?: boolean }> = [
+			{ value: quote.bid },
+			{ value: quote.mid, isMid: true },
+			{ value: quote.ask }
+		];
+
+		for (const item of quoteItems) {
+			const btn = document.createElement('button');
+			btn.type = 'button';
+			btn.className = item.isMid ? 'quote-val-btn quote-val-mid' : 'quote-val-btn';
+			btn.disabled = item.value === null;
+			btn.textContent = item.value !== null ? `${item.value.toFixed(2)} db` : '—';
+
+			if (item.value !== null) {
+				const chosenPrice = item.value;
+				btn.addEventListener('click', () => {
+					typeSelect.value = 'Limit';
+					priceInput.disabled = false;
+					priceInput.value = chosenPrice.toFixed(2);
+					if (quoteSlider && quote.bid !== null && quote.ask !== null) {
+						quoteSlider.value = Math.min(quote.ask, Math.max(quote.bid, chosenPrice)).toFixed(2);
+					}
+					void runDryRun();
+				});
+			}
+
+			valuesRow.appendChild(btn);
+		}
+		quoteBar.appendChild(valuesRow);
+
+		panel.appendChild(quoteBar);
+	}
+
+	const previewEl = document.createElement('div');
+	previewEl.className = 'order-preview';
+	previewEl.textContent = 'Validating order (dry-run)...';
+	panel.appendChild(previewEl);
+
+	const actions = document.createElement('div');
+	actions.className = 'order-actions';
+
+	const cancelBtn = document.createElement('button');
+	cancelBtn.type = 'button';
+	cancelBtn.className = 'order-btn order-btn-secondary';
+	cancelBtn.textContent = 'Cancel';
+	cancelBtn.addEventListener('click', onClose);
+
+	const confirmBtn = document.createElement('button');
+	confirmBtn.type = 'button';
+	confirmBtn.className = 'order-btn order-btn-confirm';
+	confirmBtn.textContent = 'Submit Trade';
+	confirmBtn.disabled = true;
+
+	actions.appendChild(cancelBtn);
+	actions.appendChild(confirmBtn);
+	panel.appendChild(actions);
+
+	const twPost = createTabTwPost(tabId);
+	let validatedQty = 0;
+	let validatedOrderType: TwOrderType = 'Limit';
+	let validatedTif: TwTimeInForce = 'Day';
+	let validatedPrice: number | undefined = quote.price;
+
+	const runDryRun = async (): Promise<boolean> => {
+		const qty = Number.parseInt(qtyInput.value, 10);
+		const orderType = typeSelect.value as TwOrderType;
+		const timeInForce = tifSelect.value as TwTimeInForce;
+		const parsedPrice = Number.parseFloat(priceInput.value);
+		const price = orderType === 'Limit' ? parsedPrice : undefined;
+		confirmBtn.disabled = true;
+
+		if (!Number.isInteger(qty) || qty <= 0) {
+			previewEl.innerHTML = '';
+			previewEl.className = 'order-preview order-preview-error';
+			previewEl.textContent = 'Enter a valid quantity.';
+			return false;
+		}
+
+		if (orderType === 'Limit' && (!Number.isFinite(parsedPrice) || parsedPrice <= 0)) {
+			previewEl.innerHTML = '';
+			previewEl.className = 'order-preview order-preview-error';
+			previewEl.textContent = 'Enter a valid limit price.';
+			return false;
+		}
+
+		headerAccent.textContent = `${qty} ${symbol} BUY STOCK`;
+		previewEl.innerHTML = '';
+		previewEl.className = 'order-preview';
+		previewEl.textContent = 'Validating order (dry-run)...';
+
+		try {
+			const result = await dryRunEquityBuyOrder(
+				twPost,
+				account.accountNumber,
+				symbol,
+				qty,
+				orderType,
+				timeInForce,
+				price
+			);
+			const bpRaw = result.data?.['buying-power-effect']?.['change-in-buying-power'];
+			const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
+			const rawWarnings = result.data?.warnings ?? [];
+			const warnings = rawWarnings.map((w) => w.message).filter((m): m is string => Boolean(m));
+			const hasBlockingWarning = rawWarnings.some(
+				(w) => !w.code || !NON_BLOCKING_ORDER_WARNING_CODES.has(w.code)
+			);
+
+			const estUnitPrice = price ?? quote.price;
+			const tradeCost = qty * estUnitPrice;
+			const fees = feesRaw ? Number.parseFloat(feesRaw) : 0;
+			const totalCost = tradeCost + (Number.isFinite(fees) ? fees : 0);
+
+			previewEl.innerHTML = '';
+			previewEl.className = 'order-preview';
+
+			const details = document.createElement('div');
+			details.className = 'order-details';
+			details.appendChild(
+				createOrderDetailRow('Type', orderType === 'Limit' && price ? `Limit @ ${formatCurrency(price)}` : 'Market')
+			);
+			details.appendChild(createOrderDetailRow('Time in Force', timeInForce));
+			details.appendChild(createOrderDetailRow('Estimated Trade Cost', formatCurrency(tradeCost), 'db'));
+			if (feesRaw !== undefined) {
+				details.appendChild(createOrderDetailRow('Est. Fees', formatCurrency(Number.isFinite(fees) ? fees : 0), 'db'));
+			}
+			details.appendChild(createOrderDetailRow('Estimated Total', formatCurrency(totalCost), 'db'));
+
+			if (bpRaw !== undefined) {
+				const bpNum = Math.abs(Number.parseFloat(bpRaw));
+				const bpDisplay = Number.isFinite(bpNum) ? formatCurrency(bpNum) : bpRaw;
+				details.appendChild(createOrderDetailRow('Estimated BP Effect', 'Reduced by', bpDisplay, 'order-bp-amount'));
+			}
+			previewEl.appendChild(details);
+
+			for (const warningText of warnings) {
+				const warnBox = document.createElement('div');
+				warnBox.className = 'order-warning-box';
+				warnBox.textContent = `! ${warningText}`;
+				previewEl.appendChild(warnBox);
+			}
+
+			if (hasBlockingWarning) {
+				confirmBtn.disabled = true;
+				return false;
+			}
+
+			validatedQty = qty;
+			validatedOrderType = orderType;
+			validatedTif = timeInForce;
+			validatedPrice = price;
+			confirmBtn.disabled = false;
+			return true;
+		} catch (error) {
+			previewEl.innerHTML = '';
+			previewEl.className = 'order-preview order-preview-error';
+			previewEl.textContent = error instanceof Error ? error.message : 'Dry-run failed.';
+			return false;
+		}
+	};
+
+	let dryRunTimer: number | undefined;
+	const scheduleDryRun = (): void => {
+		confirmBtn.disabled = true;
+		window.clearTimeout(dryRunTimer);
+		dryRunTimer = window.setTimeout(() => {
+			void runDryRun();
+		}, 400);
+	};
+	qtyInput.addEventListener('input', scheduleDryRun);
+	priceInput.addEventListener('input', () => {
+		if (quoteSlider && quote.bid !== null && quote.ask !== null) {
+			const parsed = Number.parseFloat(priceInput.value);
+			if (Number.isFinite(parsed)) {
+				quoteSlider.value = Math.min(quote.ask, Math.max(quote.bid, parsed)).toFixed(2);
+			}
+		}
+		scheduleDryRun();
+	});
+	typeSelect.addEventListener('change', () => {
+		priceInput.disabled = typeSelect.value === 'Market';
+		void runDryRun();
+	});
+	tifSelect.addEventListener('change', () => {
+		void runDryRun();
+	});
+
+	confirmBtn.addEventListener('click', async () => {
+		const passed = await runDryRun();
+		if (!passed) return;
+
+		confirmBtn.disabled = true;
+		previewEl.innerHTML = '';
+		previewEl.className = 'order-preview';
+		previewEl.textContent = 'Submitting trade...';
+
+		try {
+			const res = await submitEquityBuyOrder(
+				twPost,
+				account.accountNumber,
+				symbol,
+				validatedQty,
+				validatedOrderType,
+				validatedTif,
+				validatedPrice
+			);
+			const orderId = res.data?.order?.id;
+			const status = res.data?.order?.status || 'Submitted';
+			previewEl.className = 'order-preview order-preview-ok';
+			previewEl.textContent = orderId ? `Order #${orderId} (${status})` : `Order ${status}`;
+			window.setTimeout(onOrderSubmitted, 1500);
+		} catch (error) {
+			previewEl.className = 'order-preview order-preview-error';
+			previewEl.textContent = error instanceof Error ? error.message : 'Order submission failed.';
+		}
+	});
+
+	void runDryRun();
+	return panel;
+}
+
 function renderAccountCard(
 	account: AccountExcessCash,
 	listEl: HTMLElement,
-	prices: TickerPrices
+	quotes: TickerQuotes,
+	tabId: number
 ): HTMLDivElement {
 	const card = document.createElement('div');
 	card.className = 'account-card';
@@ -163,34 +558,83 @@ function renderAccountCard(
 	const isNegative = account.excessCashBalance < 0;
 	card.appendChild(createMetricRow('Excess Cash Balance', account.excessCashBalance, true, isNegative));
 
+	const orderContainer = document.createElement('div');
+	orderContainer.className = 'order-container';
+
 	if (account.excessCashBalance > 0) {
 		const sharesSection = document.createElement('div');
 		sharesSection.className = 'shares-section';
 
 		for (const ticker of TARGET_TICKERS) {
-			const price = prices[ticker];
+			const quote = quotes[ticker];
+			const price = quote?.price ?? null;
 			const row = document.createElement('div');
 			row.className = 'share-row';
 
 			const labelEl = document.createElement('span');
 			labelEl.textContent = price ? `${ticker} (${formatCurrency(price)})` : ticker;
 
+			const rightGroup = document.createElement('div');
+			rightGroup.className = 'share-right';
+
 			const valueEl = document.createElement('span');
 			valueEl.className = 'share-value';
+			const shares = price ? Math.round(account.excessCashBalance / price) : 0;
 			if (price) {
-				const shares = Math.round(account.excessCashBalance / price);
 				valueEl.textContent = `${shares.toLocaleString()} ${shares === 1 ? 'share' : 'shares'}`;
 			} else {
 				valueEl.textContent = 'Price unavailable';
 			}
+			rightGroup.appendChild(valueEl);
+
+			if (quote && shares > 0) {
+				const buyBtn = document.createElement('button');
+				buyBtn.type = 'button';
+				buyBtn.className = 'buy-btn';
+				buyBtn.textContent = 'Buy';
+				buyBtn.addEventListener('click', (event) => {
+					event.stopPropagation();
+					orderContainer.innerHTML = '';
+					orderContainer.appendChild(
+						renderOrderPanel(
+							account,
+							ticker,
+							shares,
+							quote,
+							tabId,
+							() => {
+								orderContainer.innerHTML = '';
+							},
+							() => {
+								void (async () => {
+									try {
+										const updated = await fetchSingleAccountExcessCash(
+											createTabTwGet(tabId),
+											account.accountNumber,
+											account.accountName
+										);
+										const updatedCard = renderAccountCard(updated, listEl, quotes, tabId);
+										card.replaceWith(updatedCard);
+									} catch {
+										// Keep existing card if single-account refresh fails
+									}
+								})();
+							}
+						)
+					);
+				});
+				rightGroup.appendChild(buyBtn);
+			}
 
 			row.appendChild(labelEl);
-			row.appendChild(valueEl);
+			row.appendChild(rightGroup);
 			sharesSection.appendChild(row);
 		}
 
 		card.appendChild(sharesSection);
 	}
+
+	card.appendChild(orderContainer);
 
 	const statusEl = document.createElement('div');
 	statusEl.className = isNegative ? 'account-status account-status-warning' : 'account-status account-status-ok';
@@ -212,7 +656,8 @@ function setStatus(message: string, isError = false): void {
 
 function renderAccounts(
 	accounts: AccountExcessCash[],
-	prices: TickerPrices,
+	quotes: TickerQuotes,
+	tabId: number,
 	updatedAt: number
 ): void {
 	const statusEl = document.getElementById('status');
@@ -229,7 +674,7 @@ function renderAccounts(
 	statusEl.classList.add('hidden');
 	listEl.innerHTML = '';
 	for (const account of sortAccountsBySavedOrder(accounts)) {
-		listEl.appendChild(renderAccountCard(account, listEl, prices));
+		listEl.appendChild(renderAccountCard(account, listEl, quotes, tabId));
 	}
 
 	updatedEl.textContent = `Updated ${new Date(updatedAt).toLocaleTimeString()}`;
@@ -254,11 +699,11 @@ async function loadBalances(): Promise<void> {
 		}
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, prices] = await Promise.all([
+		const [accounts, quotes] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
-			fetchTickerPrices(twGet, TARGET_TICKERS)
+			fetchTickerQuotes(twGet, TARGET_TICKERS)
 		]);
-		renderAccounts(accounts, prices, Date.now());
+		renderAccounts(accounts, quotes, tabId, Date.now());
 	} catch (error) {
 		if (updatedEl) updatedEl.textContent = '';
 		if (error instanceof TwAuthError) {

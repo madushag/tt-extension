@@ -10,8 +10,12 @@
 	"permissions": [
 		"alarms",
 		"notifications",
+		"sidePanel",
 		"storage"
 	],
+	"side_panel": {
+		"default_path": "popup.html"
+	},
 	"content_scripts": [
 		{
 			"matches": [
@@ -35,7 +39,6 @@
 	},
 	"action": {
 		"default_title": "TW Excess Cash Balance",
-		"default_popup": "popup.html",
 		"default_icon": {
 			"16": "icons/icon_16x16.png",
 			"32": "icons/icon_32x32.png",

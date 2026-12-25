@@ -5,7 +5,8 @@
 }
 
 body {
-	width: 350px;
+	width: 100%;
+	min-width: 280px;
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 	font-size: 12px;
 	color: #e5e7eb;
@@ -83,11 +84,6 @@ body {
 	border: 1px solid #2b2b30;
 	border-radius: 4px;
 	padding: 9px 11px;
-	cursor: grab;
-}
-
-.account-card:active {
-	cursor: grabbing;
 }
 
 .account-card.dragging {
@@ -115,6 +111,11 @@ body {
 	letter-spacing: -1px;
 	color: #52525b;
 	user-select: none;
+	cursor: grab;
+}
+
+.drag-handle:active {
+	cursor: grabbing;
 }
 
 .account-card:hover .drag-handle {
@@ -171,15 +172,264 @@ body {
 .share-row {
 	display: flex;
 	justify-content: space-between;
+	align-items: center;
 	padding: 2px 0;
 	font-size: 11px;
 	color: #a1a1aa;
+}
+
+.share-right {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 }
 
 .share-value {
 	font-variant-numeric: tabular-nums;
 	font-weight: 500;
 	color: #e4e4e7;
+}
+
+.buy-btn {
+	padding: 2px 7px;
+	font-size: 10px;
+	font-weight: 600;
+	color: #1a1a1f;
+	background-color: #e8804f;
+	border: 1px solid #f09a70;
+	border-radius: 3px;
+	cursor: pointer;
+}
+
+.buy-btn:hover {
+	background-color: #f29362;
+}
+
+.order-panel {
+	margin-top: 8px;
+	padding: 8px;
+	background-color: #141417;
+	border: 1px solid #32323a;
+	border-radius: 4px;
+}
+
+.order-panel-header {
+	font-size: 12px;
+	font-weight: 600;
+	color: #f4f4f5;
+	margin-bottom: 8px;
+}
+
+.order-header-accent {
+	color: #ef4444;
+}
+
+.order-details {
+	display: flex;
+	flex-direction: column;
+	border-top: 1px solid #26262c;
+	margin-bottom: 6px;
+}
+
+.order-detail-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	padding: 4px 0;
+	border-bottom: 1px solid #222228;
+	font-size: 11px;
+}
+
+.order-detail-label {
+	color: #9ca3af;
+}
+
+.order-detail-value {
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+	color: #f4f4f5;
+}
+
+.order-debit-tag,
+.order-bp-amount {
+	color: #ef4444;
+	font-weight: 600;
+}
+
+.order-warning-box {
+	margin-top: 6px;
+	padding: 6px 8px;
+	font-size: 11px;
+	color: #e4e4e7;
+	background-color: #1c1a14;
+	border: 1px solid #8a6d2b;
+	border-radius: 3px;
+}
+
+.order-inputs {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.order-field {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 10px;
+	color: #a1a1aa;
+}
+
+.order-input,
+.order-select {
+	width: 100%;
+	padding: 4px 6px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: #f4f4f5;
+	background-color: #1e1e23;
+	border: 1px solid #3a3a42;
+	border-radius: 3px;
+}
+
+.order-input:disabled {
+	opacity: 0.45;
+}
+
+.quote-bar {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 8px;
+	padding-top: 6px;
+	border-top: 1px solid #26262c;
+}
+
+.quote-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.quote-label {
+	font-size: 9px;
+	color: #9ca3af;
+}
+
+.quote-track-wrap {
+	display: flex;
+	align-items: center;
+	padding: 2px 0;
+}
+
+.quote-static-track {
+	width: 100%;
+	height: 4px;
+	background-color: #3a3a42;
+	border-radius: 2px;
+}
+
+.quote-slider {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 100%;
+	height: 4px;
+	background-color: #3a3a42;
+	border-radius: 2px;
+	outline: none;
+	cursor: pointer;
+}
+
+.quote-slider::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background-color: #f4f4f5;
+	border: 2px solid #4ea96b;
+	cursor: pointer;
+}
+
+.quote-val-btn {
+	padding: 0;
+	font-size: 11px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: #e4e4e7;
+	background: none;
+	border: none;
+	cursor: pointer;
+}
+
+.quote-val-btn:hover:not(:disabled) {
+	text-decoration: underline;
+}
+
+.quote-val-btn:disabled {
+	color: #52525b;
+	cursor: default;
+}
+
+.quote-val-mid {
+	color: #4ea96b;
+}
+
+.order-preview {
+	font-size: 11px;
+	color: #a1a1aa;
+	margin-bottom: 8px;
+	line-height: 1.35;
+}
+
+.order-preview-ok {
+	color: #34c759;
+}
+
+.order-preview-error {
+	color: #f87171;
+}
+
+.order-actions {
+	display: flex;
+	gap: 6px;
+}
+
+.order-btn {
+	flex: 1;
+	padding: 4px 6px;
+	font-size: 11px;
+	font-weight: 500;
+	border-radius: 3px;
+	cursor: pointer;
+}
+
+.order-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.order-btn-secondary {
+	color: #e4e4e7;
+	background-color: #26262b;
+	border: 1px solid #3c3c44;
+}
+
+.order-btn-secondary:hover:not(:disabled) {
+	background-color: #323239;
+}
+
+.order-btn-confirm {
+	flex: 1.6;
+	color: #1a1a1f;
+	font-weight: 600;
+	background-color: #e8804f;
+	border: 1px solid #f09a70;
+}
+
+.order-btn-confirm:hover:not(:disabled) {
+	background-color: #f29362;
 }
 
 .account-status {

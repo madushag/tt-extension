@@ -40,4 +40,53 @@ export interface TwApiGetResponse {
 	error?: string;
 }
 
-export type TickerPrices = Record<string, number | null>;
+export interface TickerQuote {
+	price: number;
+	bid: number | null;
+	mid: number | null;
+	ask: number | null;
+}
+
+export type TickerQuotes = Record<string, TickerQuote | null>;
+
+export type TwOrderType = 'Limit' | 'Market';
+export type TwTimeInForce = 'Day' | 'GTC' | 'Ext' | 'GTC Ext';
+
+export interface TwOrderLeg {
+	'instrument-type': 'Equity';
+	symbol: string;
+	quantity: number;
+	action: 'Buy to Open';
+}
+
+export interface TwOrderRequest {
+	'order-type': TwOrderType;
+	'time-in-force': TwTimeInForce;
+	price?: string;
+	'price-effect': 'Debit';
+	legs: TwOrderLeg[];
+}
+
+export interface TwOrderDryRunData {
+	'buying-power-effect'?: {
+		'change-in-buying-power'?: string;
+		'change-in-buying-power-effect'?: string;
+	};
+	'fee-calculation'?: {
+		'total-fees'?: string;
+	};
+	warnings?: Array<{ code?: string; message?: string }>;
+}
+
+export interface TwOrderDryRunResponse {
+	data?: TwOrderDryRunData;
+}
+
+export interface TwOrderSubmitResponse {
+	data?: {
+		order?: {
+			id?: string | number;
+			status?: string;
+		};
+	};
+}

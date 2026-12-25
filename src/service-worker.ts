@@ -60,6 +60,8 @@ async function checkExcessCash(): Promise<void> {
 	await chrome.storage.local.set({ [NOTIFIED_ACCOUNTS_STORAGE_KEY]: notified });
 }
 
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
 chrome.alarms.create(ACCOUNT_CHECK_ALARM_NAME, { periodInMinutes: ACCOUNT_CHECK_INTERVAL_MINUTES });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
