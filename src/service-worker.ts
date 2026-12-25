@@ -2,10 +2,12 @@ import {
 	ACCOUNT_CHECK_ALARM_NAME,
 	ACCOUNT_CHECK_INTERVAL_MINUTES,
 	ACCOUNT_CHECK_SUB_INTERVAL_MS,
+	ACCOUNT_TICKER_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_TICKER,
 	AUTO_ORDER_TAG,
 	EXCESS_CASH_NOTIFY_THRESHOLD,
+	HOLDING_TICKERS,
 	MSG_AUTO_TRADE_EXECUTED,
 	NOTIFIED_ACCOUNTS_STORAGE_KEY,
 	NOTIFY_REPEAT_INTERVAL_MS
@@ -44,6 +46,11 @@ async function getNotifiedAccounts(): Promise<NotifiedAccounts> {
 async function getAutoInvestAccounts(): Promise<AutoInvestAccounts> {
 	const result = await chrome.storage.sync.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
 	return (result[AUTO_INVEST_ACCOUNTS_STORAGE_KEY] as AutoInvestAccounts | undefined) ?? {};
+}
+
+async function getAccountTickers(): Promise<Record<string, string>> {
+	const result = await chrome.storage.sync.get(ACCOUNT_TICKER_STORAGE_KEY);
+	return (result[ACCOUNT_TICKER_STORAGE_KEY] as Record<string, string> | undefined) ?? {};
 }
 
 function notifyExcessCash(account: AccountExcessCash): void {
@@ -153,34 +160,37 @@ async function checkExcessCash(): Promise<void> {
 
 		const twGet = createTabTwGet(tabId);
 		let accounts: AccountExcessCash[];
-		let vbilQuote: TickerQuote | null = null;
+		let quotes: Record<string, TickerQuote | null>;
 		let liveOrders: LiveOrderItem[];
 		try {
-			const [fetchedAccounts, quotes] = await Promise.all([
+			const [fetchedAccounts, fetchedQuotes] = await Promise.all([
 				fetchAllAccountExcessCash(twGet),
-				fetchTickerQuotes(twGet, [AUTO_INVEST_TICKER])
+				fetchTickerQuotes(twGet, HOLDING_TICKERS)
 			]);
 			accounts = fetchedAccounts;
-			vbilQuote = quotes[AUTO_INVEST_TICKER] ?? null;
+			quotes = fetchedQuotes;
 			liveOrders = await fetchAllLiveOrders(twGet, accounts);
 		} catch {
 			return;
 		}
 
-		const [notified, autoInvest] = await Promise.all([
+		const [notified, autoInvest, accountTickers] = await Promise.all([
 			getNotifiedAccounts(),
-			getAutoInvestAccounts()
+			getAutoInvestAccounts(),
+			getAccountTickers()
 		]);
 		const now = Date.now();
 
 		for (const account of accounts) {
 			const key = account.accountNumber;
 			const isAutoInvest = Boolean(autoInvest[key]);
+			const ticker = accountTickers[key] || AUTO_INVEST_TICKER;
+			const tickerQuote = quotes[ticker] ?? null;
 
-			if (isAutoInvest && vbilQuote !== null) {
-				const proposal = computeAutoTradeProposal(account, vbilQuote.price);
+			if (isAutoInvest && tickerQuote !== null) {
+				const proposal = computeAutoTradeProposal(account, tickerQuote.price, ticker);
 				if (proposal && !hasMatchingPendingOrder(liveOrders, key, proposal)) {
-					await executeAutoTrade(tabId, account, proposal, vbilQuote);
+					await executeAutoTrade(tabId, account, proposal, tickerQuote);
 				}
 				continue;
 			}

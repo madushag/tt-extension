@@ -725,3 +725,204 @@ body {
 	gap: 4px;
 	line-height: 1.35;
 }
+
+.accounts-summary {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px 12px;
+	margin-bottom: 10px;
+	padding: 8px 12px;
+	background-color: #18181b;
+	border: 1px solid #2b2b30;
+	border-radius: 4px;
+}
+
+.summary-stat {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.summary-label {
+	font-size: 11px;
+	color: #a1a1aa;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+.summary-value {
+	font-size: 14px;
+	font-weight: 600;
+	color: #f4f4f5;
+	font-variant-numeric: tabular-nums;
+}
+
+.summary-value-ok {
+	color: #4ade80;
+}
+
+.summary-value-warn {
+	color: #f87171;
+}
+
+.summary-label-with-select {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.summary-year-select {
+	appearance: none;
+	padding: 0 14px 0 2px;
+	font: inherit;
+	letter-spacing: inherit;
+	color: #d4d4d8;
+	background-color: transparent;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath fill='%23a1a1aa' d='M0 0h8L4 5z'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 2px center;
+	border: none;
+	border-bottom: 1px dashed #52525b;
+	border-radius: 0;
+	cursor: pointer;
+}
+
+.summary-year-select:hover,
+.summary-year-select:focus-visible {
+	color: #f4f4f5;
+	border-bottom-color: #a1a1aa;
+	outline: none;
+}
+
+.summary-year-select option {
+	color: #e5e7eb;
+	background-color: #1b1b1f;
+}
+
+.auto-invest-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+.auto-invest-suffix {
+	font-size: 12px;
+	color: #a1a1aa;
+}
+
+.ticker-select {
+	appearance: none;
+	padding: 0 14px 0 3px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #e4e4e7;
+	background-color: transparent;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath fill='%23a1a1aa' d='M0 0h8L4 5z'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 2px center;
+	border: none;
+	border-bottom: 1px dashed #52525b;
+	border-radius: 0;
+	cursor: pointer;
+}
+
+.ticker-select:hover,
+.ticker-select:focus-visible {
+	color: #f4f4f5;
+	border-bottom-color: #a1a1aa;
+	outline: none;
+}
+
+.ticker-select option {
+	color: #e5e7eb;
+	background-color: #1b1b1f;
+}
+
+/* Embedded mode: rendered inside the tastytrade center pane */
+body.embedded .accounts-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 24px;
+	padding: 10px 16px;
+}
+
+body.embedded .summary-stat {
+	flex: 1 1 120px;
+}
+
+body.embedded .summary-stat + .summary-stat {
+	border-left: 1px solid #27272c;
+	padding-left: 16px;
+}
+
+body.embedded .header,
+body.embedded .tab-bar,
+body.embedded .content,
+body.embedded .footer {
+	padding-left: 20px;
+	padding-right: 20px;
+}
+
+body.embedded .accounts-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+body.embedded .account-card {
+	display: grid;
+	grid-template-columns: 165px minmax(230px, 1.15fr) minmax(250px, 1.3fr) minmax(230px, 1fr);
+	gap: 10px 18px;
+	align-items: center;
+	padding: 12px 16px;
+}
+
+body.embedded .account-header {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	margin-bottom: 0;
+	padding-bottom: 0;
+	border-bottom: none;
+}
+
+body.embedded .account-metrics {
+	border-left: 1px solid #27272c;
+	padding-left: 16px;
+}
+
+body.embedded .holding-section {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: none;
+	border-left: 1px solid #27272c;
+	padding-left: 16px;
+}
+
+body.embedded .account-actions-col {
+	border-left: 1px solid #27272c;
+	padding-left: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+body.embedded .auto-invest-row,
+body.embedded .shares-section {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: none;
+}
+
+body.embedded .order-container,
+body.embedded .account-trades {
+	grid-column: 1 / -1;
+}
+
+body.embedded #tab-box {
+	max-width: 760px;
+	margin: 0 auto;
+}

@@ -200,3 +200,29 @@ export interface TwOrderSubmitResponse {
 		};
 	};
 }
+
+export interface TwTransactionItem {
+	symbol?: string;
+	'transaction-type'?: string;
+	'transaction-sub-type'?: string;
+	'net-value'?: string | number;
+	'net-value-effect'?: string;
+	value?: string | number;
+	'value-effect'?: string;
+	'transaction-date'?: string;
+	'executed-at'?: string;
+}
+
+export interface TwTransactionsResponse {
+	data?: {
+		items?: TwTransactionItem[];
+	};
+	pagination?: {
+		'page-offset'?: number;
+		'total-pages'?: number;
+	};
+}
+
+export interface AccountDividends {
+	byYear: Record<number, number>;
+}

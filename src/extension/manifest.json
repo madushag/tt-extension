@@ -22,9 +22,23 @@
 				"https://my.tastytrade.com/*"
 			],
 			"js": [
-				"content.js"
+				"content.js",
+				"embed.js"
+			],
+			"css": [
+				"styles/embed.css"
 			],
 			"run_at": "document_idle"
+		}
+	],
+	"web_accessible_resources": [
+		{
+			"resources": [
+				"popup.html"
+			],
+			"matches": [
+				"https://my.tastytrade.com/*"
+			]
 		}
 	],
 	"host_permissions": [

@@ -6,7 +6,7 @@ export const MSG_TW_API_DELETE = 'TW_API_DELETE';
 export const MSG_AUTO_TRADE_EXECUTED = 'AUTO_TRADE_EXECUTED';
 export const ACCOUNT_ORDER_STORAGE_KEY = 'twAccountOrder';
 
-export const TARGET_TICKERS = ['VBIL'] as const;
+export const TARGET_TICKERS = ['VBIL', 'SGOV', 'BIL'] as const;
 export const HOLDING_TICKERS = ['VBIL', 'BIL', 'SGOV'] as const;
 
 export const ACCOUNT_CHECK_ALARM_NAME = 'excess-cash-check';
@@ -20,6 +20,7 @@ export const NOTIFY_REPEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const NON_BLOCKING_ORDER_WARNING_CODES = new Set(['tif.next_valid_session']);
 export const NOTIFIED_ACCOUNTS_STORAGE_KEY = 'notifiedAccounts';
 export const AUTO_INVEST_ACCOUNTS_STORAGE_KEY = 'autoInvestAccounts';
+export const ACCOUNT_TICKER_STORAGE_KEY = 'twAccountTickers';
 export const AUTO_ORDER_TAG = { source: 'tw-cash-ext-auto', automated: true } as const;
 export const MANUAL_ORDER_TAG = { source: 'tw-cash-ext-manual', automated: false } as const;
 export const BOX_ORDER_TAG = { source: 'tw-cash-ext-box', automated: false } as const;

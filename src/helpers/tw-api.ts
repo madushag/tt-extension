@@ -11,6 +11,7 @@ import {
 	TW_SITE_URL_PATTERNS
 } from './constants.js';
 import type {
+	AccountDividends,
 	AccountExcessCash,
 	AutoTradeProposal,
 	DailyTradeRecord,
@@ -27,7 +28,8 @@ import type {
 	TwOrderRequest,
 	TwOrderSubmitResponse,
 	TwOrderType,
-	TwTimeInForce
+	TwTimeInForce,
+	TwTransactionsResponse
 } from '../types/tw.js';
 
 interface TwMarketDataItem {
@@ -84,6 +86,16 @@ export type TwPost = <T>(path: string, body: unknown) => Promise<T>;
 export type TwDelete = <T>(path: string) => Promise<T>;
 
 export async function findTastytradeTabId(): Promise<number | null> {
+	// When embedded as an iframe in the tastytrade page, use the hosting tab.
+	if (typeof chrome.tabs.getCurrent === 'function') {
+		try {
+			const currentTab = await chrome.tabs.getCurrent();
+			if (currentTab?.id !== undefined) return currentTab.id;
+		} catch {
+			// Not running in a tab context
+		}
+	}
+
 	const tabs = await chrome.tabs.query({ url: TW_SITE_URL_PATTERNS });
 	if (tabs.length === 0) return null;
 	const activeTab = tabs.find((tab) => tab.active && tab.id !== undefined);
@@ -152,17 +164,18 @@ export function createTabTwPost(tabId: number): TwPost {
 
 export function computeAutoTradeProposal(
 	account: AccountExcessCash,
-	vbilPrice: number
+	tickerPrice: number,
+	symbol: string = AUTO_INVEST_TICKER
 ): AutoTradeProposal | null {
-	if (!Number.isFinite(vbilPrice) || vbilPrice <= 0) return null;
+	if (!Number.isFinite(tickerPrice) || tickerPrice <= 0) return null;
 
 	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
 		const investable = account.excessCashBalance - AUTO_INVEST_CUSHION;
-		const quantity = Math.floor(investable / vbilPrice);
+		const quantity = Math.floor(investable / tickerPrice);
 		if (quantity <= 0) return null;
 		return {
 			action: 'Buy to Open',
-			symbol: AUTO_INVEST_TICKER,
+			symbol,
 			quantity,
 			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${AUTO_INVEST_CUSHION} cushion)`
 		};
@@ -170,11 +183,11 @@ export function computeAutoTradeProposal(
 
 	if (account.excessCashBalance < 0) {
 		const needed = AUTO_INVEST_CUSHION - account.excessCashBalance;
-		const quantity = Math.ceil(needed / vbilPrice);
+		const quantity = Math.ceil(needed / tickerPrice);
 		if (quantity <= 0) return null;
 		return {
 			action: 'Sell to Close',
-			symbol: AUTO_INVEST_TICKER,
+			symbol,
 			quantity,
 			reason: `Excess negative — sell to restore $${AUTO_INVEST_CUSHION} cushion`
 		};
@@ -578,4 +591,59 @@ export async function fetchTickerQuotes(
 	}
 
 	return quotes;
+}
+
+export async function fetchAccountDividends(
+	twGet: TwGet,
+	accounts: AccountExcessCash[],
+	symbols: readonly string[]
+): Promise<Map<string, AccountDividends>> {
+	const symbolSet = new Set(symbols.map((s) => s.toUpperCase()));
+	const MAX_PAGES = 20;
+
+	const entries = await Promise.all(
+		accounts.map(async (account): Promise<[string, AccountDividends] | null> => {
+			try {
+				const byYear: Record<number, number> = {};
+				let page = 0;
+				let totalPages = 1;
+
+				while (page < totalPages && page < MAX_PAGES) {
+					const payload = await twGet<TwTransactionsResponse>(
+						`/accounts/${encodeURIComponent(account.accountNumber)}/transactions?type=Money%20Movement&sub-type=Dividend&per-page=250&page-offset=${page}`
+					);
+					for (const item of payload.data?.items ?? []) {
+						const sym = item.symbol?.toUpperCase();
+						if (!sym || !symbolSet.has(sym)) continue;
+
+						const rawVal = item['net-value'] ?? item.value;
+						const mag = typeof rawVal === 'number' ? rawVal : Number.parseFloat(rawVal ?? '0');
+						if (!Number.isFinite(mag) || mag === 0) continue;
+
+						const effect = (item['net-value-effect'] ?? item['value-effect'] ?? 'Credit').toLowerCase();
+						const signed = effect === 'debit' ? -Math.abs(mag) : Math.abs(mag);
+
+						const dateStr = item['transaction-date'] ?? item['executed-at'] ?? '';
+						const yr = Number.parseInt(dateStr.slice(0, 4), 10);
+						if (Number.isInteger(yr)) {
+							byYear[yr] = (byYear[yr] ?? 0) + signed;
+						}
+					}
+
+					totalPages = payload.pagination?.['total-pages'] ?? 1;
+					page += 1;
+				}
+
+				return [account.accountNumber, { byYear }];
+			} catch {
+				return null;
+			}
+		})
+	);
+
+	const result = new Map<string, AccountDividends>();
+	for (const entry of entries) {
+		if (entry) result.set(entry[0], entry[1]);
+	}
+	return result;
 }

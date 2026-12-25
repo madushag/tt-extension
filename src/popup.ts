@@ -2,6 +2,7 @@ import { initBoxTab, loadBoxTab } from './box-tab.js';
 import { createOrderDetailRow, formatCurrency, isMissingReceiverError } from './helpers/ui.js';
 import {
 	ACCOUNT_ORDER_STORAGE_KEY,
+	ACCOUNT_TICKER_STORAGE_KEY,
 	ACTIVE_TAB_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_CUSHION,
@@ -18,6 +19,7 @@ import {
 	createTabTwGet,
 	createTabTwPost,
 	dryRunEquityOrder,
+	fetchAccountDividends,
 	fetchAllAccountExcessCash,
 	fetchAllLiveOrders,
 	fetchSingleAccountExcessCash,
@@ -30,6 +32,7 @@ import {
 	TwAuthError
 } from './helpers/tw-api.js';
 import type {
+	AccountDividends,
 	AccountExcessCash,
 	DailyTradeRecord,
 	LiveOrderItem,
@@ -42,8 +45,22 @@ import type {
 } from './types/tw.js';
 
 type AutoInvestMap = Record<string, boolean>;
+type AccountTickerMap = Record<string, string>;
 
 const cardRefreshers = new Map<string, () => void>();
+const dividendRowUpdaters = new Map<string, (year: number) => void>();
+let selectedDividendYear = new Date().getFullYear();
+
+async function getAccountTickers(): Promise<AccountTickerMap> {
+	const result = await chrome.storage.sync.get(ACCOUNT_TICKER_STORAGE_KEY);
+	return (result[ACCOUNT_TICKER_STORAGE_KEY] as AccountTickerMap | undefined) ?? {};
+}
+
+async function setAccountTicker(accountNumber: string, ticker: string): Promise<void> {
+	const current = await getAccountTickers();
+	current[accountNumber] = ticker;
+	await chrome.storage.sync.set({ [ACCOUNT_TICKER_STORAGE_KEY]: current });
+}
 
 async function getAutoInvestAccounts(): Promise<AutoInvestMap> {
 	const result = await chrome.storage.sync.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
@@ -518,9 +535,11 @@ function renderAccountCard(
 	listEl: HTMLElement,
 	quotes: TickerQuotes,
 	autoInvestMap: AutoInvestMap,
+	accountTickerMap: AccountTickerMap,
 	liveOrders: LiveOrderItem[],
 	dailyTrades: DailyTradeRecord[],
 	holdings: SymbolPosition[] | undefined,
+	dividends: AccountDividends | undefined,
 	tabId: number
 ): HTMLDivElement {
 	const card = document.createElement('div');
@@ -571,11 +590,13 @@ function renderAccountCard(
 	header.appendChild(numberEl);
 	card.appendChild(header);
 
-	card.appendChild(createMetricRow('Cash Balance', account.cashBalance));
-	card.appendChild(createMetricRow('Futures Overnight Margin', account.futuresOvernightMargin));
-	card.appendChild(createMetricRow('Crypto Margin', account.cryptoMargin));
-
-	card.appendChild(createMetricRow('Excess Cash Balance', account.excessCashBalance, true, isNegative));
+	const metricsGroup = document.createElement('div');
+	metricsGroup.className = 'account-metrics';
+	metricsGroup.appendChild(createMetricRow('Cash Balance', account.cashBalance));
+	metricsGroup.appendChild(createMetricRow('Futures Overnight Margin', account.futuresOvernightMargin));
+	metricsGroup.appendChild(createMetricRow('Crypto Margin', account.cryptoMargin));
+	metricsGroup.appendChild(createMetricRow('Excess Cash Balance', account.excessCashBalance, true, isNegative));
+	card.appendChild(metricsGroup);
 
 	if (holdings !== undefined) {
 		const holdingSection = document.createElement('div');
@@ -613,6 +634,28 @@ function renderAccountCard(
 			}
 		}
 
+		if (dividends !== undefined) {
+			const earnedRow = document.createElement('div');
+			earnedRow.className = 'holding-interest-row';
+
+			const earnedLabel = document.createElement('span');
+			const earnedValue = document.createElement('span');
+			earnedValue.className = 'holding-interest-value';
+
+			const updateEarnedRow = (yr: number): void => {
+				const isCurrentYear = yr === new Date().getFullYear();
+				earnedLabel.textContent = isCurrentYear ? 'Dividends Earned YTD' : `Dividends Earned (${yr})`;
+				earnedValue.textContent = formatCurrency(dividends.byYear[yr] ?? 0);
+			};
+
+			updateEarnedRow(selectedDividendYear);
+			dividendRowUpdaters.set(account.accountNumber, updateEarnedRow);
+
+			earnedRow.appendChild(earnedLabel);
+			earnedRow.appendChild(earnedValue);
+			holdingSection.appendChild(earnedRow);
+		}
+
 		card.appendChild(holdingSection);
 	}
 
@@ -623,23 +666,27 @@ function renderAccountCard(
 		void (async () => {
 			try {
 				const twGet = createTabTwGet(tabId);
-				const [updated, latestAutoInvest] = await Promise.all([
+				const [updated, latestAutoInvest, latestAccountTickers] = await Promise.all([
 					fetchSingleAccountExcessCash(twGet, account.accountNumber, account.accountName),
-					getAutoInvestAccounts()
+					getAutoInvestAccounts(),
+					getAccountTickers()
 				]);
-				const [latestLiveOrders, latestFilledTrades, latestHoldings] = await Promise.all([
+				const [latestLiveOrders, latestFilledTrades, latestHoldings, latestDividends] = await Promise.all([
 					fetchAllLiveOrders(twGet, [updated]),
 					fetchTodayFilledOrders(twGet, [updated]),
-					fetchSymbolPositions(twGet, [updated], HOLDING_TICKERS)
+					fetchSymbolPositions(twGet, [updated], HOLDING_TICKERS),
+					fetchAccountDividends(twGet, [updated], HOLDING_TICKERS)
 				]);
 				const updatedCard = renderAccountCard(
 					updated,
 					listEl,
 					quotes,
 					latestAutoInvest,
+					latestAccountTickers,
 					latestLiveOrders,
 					latestFilledTrades,
 					latestHoldings.get(updated.accountNumber),
+					latestDividends.get(updated.accountNumber),
 					tabId
 				);
 				card.replaceWith(updatedCard);
@@ -674,6 +721,13 @@ function renderAccountCard(
 		);
 	};
 
+	const savedTicker = accountTickerMap[account.accountNumber];
+	let selectedTicker: string =
+		savedTicker && (TARGET_TICKERS as readonly string[]).includes(savedTicker) ? savedTicker : AUTO_INVEST_TICKER;
+
+	const actionsGroup = document.createElement('div');
+	actionsGroup.className = 'account-actions-col';
+
 	const autoInvestRow = document.createElement('div');
 	autoInvestRow.className = 'auto-invest-row';
 
@@ -682,23 +736,41 @@ function renderAccountCard(
 	const autoCheckbox = document.createElement('input');
 	autoCheckbox.type = 'checkbox';
 	autoCheckbox.checked = Boolean(autoInvestMap[account.accountNumber]);
-	const autoText = document.createElement('span');
-	autoText.textContent = 'Auto-Invest VBIL ($500 cushion)';
+	const autoPrefix = document.createElement('span');
+	autoPrefix.textContent = 'Auto-Invest';
 	autoLabel.appendChild(autoCheckbox);
-	autoLabel.appendChild(autoText);
+	autoLabel.appendChild(autoPrefix);
+
+	const tickerSelect = document.createElement('select');
+	tickerSelect.className = 'ticker-select';
+	tickerSelect.title = 'Target cash ETF';
+	for (const t of TARGET_TICKERS) {
+		const opt = document.createElement('option');
+		opt.value = t;
+		opt.textContent = t;
+		opt.selected = t === selectedTicker;
+		tickerSelect.appendChild(opt);
+	}
+
+	const autoSuffix = document.createElement('span');
+	autoSuffix.className = 'auto-invest-suffix';
+	autoSuffix.textContent = `($${AUTO_INVEST_CUSHION} cushion)`;
+
 	autoInvestRow.appendChild(autoLabel);
-	card.appendChild(autoInvestRow);
+	autoInvestRow.appendChild(tickerSelect);
+	autoInvestRow.appendChild(autoSuffix);
+	actionsGroup.appendChild(autoInvestRow);
 
 	const proposalContainer = document.createElement('div');
 	proposalContainer.className = 'auto-proposal-container';
-	card.appendChild(proposalContainer);
+	actionsGroup.appendChild(proposalContainer);
 
 	const renderAutoProposal = (enabled: boolean): void => {
 		proposalContainer.innerHTML = '';
 		if (!enabled) return;
-		const vbilQuote = quotes[AUTO_INVEST_TICKER];
-		if (!vbilQuote) return;
-		const proposal = computeAutoTradeProposal(account, vbilQuote.price);
+		const tickerQuote = quotes[selectedTicker];
+		if (!tickerQuote) return;
+		const proposal = computeAutoTradeProposal(account, tickerQuote.price, selectedTicker);
 		if (!proposal) return;
 
 		const banner = document.createElement('div');
@@ -718,7 +790,7 @@ function renderAccountCard(
 		reviewBtn.textContent = `Review ${verb} ${proposal.quantity}`;
 		reviewBtn.addEventListener('click', (event) => {
 			event.stopPropagation();
-			openOrderPanel(proposal.symbol, proposal.action, proposal.quantity, vbilQuote);
+			openOrderPanel(proposal.symbol, proposal.action, proposal.quantity, tickerQuote);
 		});
 
 		banner.appendChild(info);
@@ -726,7 +798,67 @@ function renderAccountCard(
 		proposalContainer.appendChild(banner);
 	};
 
+	const investableCash = account.excessCashBalance - AUTO_INVEST_CUSHION;
+	const sharesSection = document.createElement('div');
+	sharesSection.className = 'shares-section';
+
+	const renderSharesSection = (): void => {
+		sharesSection.innerHTML = '';
+		if (investableCash <= 0) {
+			sharesSection.classList.add('hidden');
+			return;
+		}
+		sharesSection.classList.remove('hidden');
+
+		const quote = quotes[selectedTicker];
+		const price = quote?.price ?? null;
+		const row = document.createElement('div');
+		row.className = 'share-row';
+
+		const labelEl = document.createElement('span');
+		labelEl.textContent = price ? `${selectedTicker} (${formatCurrency(price)})` : selectedTicker;
+
+		const rightGroup = document.createElement('div');
+		rightGroup.className = 'share-right';
+
+		const valueEl = document.createElement('span');
+		valueEl.className = 'share-value';
+		const shares = price ? Math.floor(investableCash / price) : 0;
+		if (price) {
+			valueEl.textContent = `${shares.toLocaleString()} ${shares === 1 ? 'share' : 'shares'}`;
+		} else {
+			valueEl.textContent = 'Price unavailable';
+		}
+		rightGroup.appendChild(valueEl);
+
+		if (quote && shares > 0) {
+			const buyBtn = document.createElement('button');
+			buyBtn.type = 'button';
+			buyBtn.className = 'buy-btn';
+			buyBtn.textContent = 'Buy';
+			buyBtn.addEventListener('click', (event) => {
+				event.stopPropagation();
+				openOrderPanel(selectedTicker, 'Buy to Open', shares, quote);
+			});
+			rightGroup.appendChild(buyBtn);
+		}
+
+		row.appendChild(labelEl);
+		row.appendChild(rightGroup);
+		sharesSection.appendChild(row);
+
+		if (quote && shares > 0 && quote.dividendYield !== null) {
+			const monthlyInterest = (shares * quote.price * quote.dividendYield) / 12;
+			const yieldPct = (quote.dividendYield * 100).toFixed(2);
+			const interestEl = document.createElement('div');
+			interestEl.className = 'share-interest';
+			interestEl.textContent = `Est. ${formatCurrency(monthlyInterest)}/mo (${yieldPct}% yield)`;
+			sharesSection.appendChild(interestEl);
+		}
+	};
+
 	renderAutoProposal(autoCheckbox.checked);
+	renderSharesSection();
 
 	autoCheckbox.addEventListener('change', () => {
 		const enabled = autoCheckbox.checked;
@@ -735,62 +867,17 @@ function renderAccountCard(
 		renderAutoProposal(enabled);
 	});
 
-	const investableCash = account.excessCashBalance - AUTO_INVEST_CUSHION;
-	if (investableCash > 0) {
-		const sharesSection = document.createElement('div');
-		sharesSection.className = 'shares-section';
+	tickerSelect.addEventListener('change', () => {
+		selectedTicker = tickerSelect.value;
+		accountTickerMap[account.accountNumber] = selectedTicker;
+		void setAccountTicker(account.accountNumber, selectedTicker);
+		renderAutoProposal(autoCheckbox.checked);
+		renderSharesSection();
+	});
 
-		for (const ticker of TARGET_TICKERS) {
-			const quote = quotes[ticker];
-			const price = quote?.price ?? null;
-			const row = document.createElement('div');
-			row.className = 'share-row';
+	actionsGroup.appendChild(sharesSection);
 
-			const labelEl = document.createElement('span');
-			labelEl.textContent = price ? `${ticker} (${formatCurrency(price)})` : ticker;
-
-			const rightGroup = document.createElement('div');
-			rightGroup.className = 'share-right';
-
-			const valueEl = document.createElement('span');
-			valueEl.className = 'share-value';
-			const shares = price ? Math.floor(investableCash / price) : 0;
-			if (price) {
-				valueEl.textContent = `${shares.toLocaleString()} ${shares === 1 ? 'share' : 'shares'}`;
-			} else {
-				valueEl.textContent = 'Price unavailable';
-			}
-			rightGroup.appendChild(valueEl);
-
-			if (quote && shares > 0) {
-				const buyBtn = document.createElement('button');
-				buyBtn.type = 'button';
-				buyBtn.className = 'buy-btn';
-				buyBtn.textContent = 'Buy';
-				buyBtn.addEventListener('click', (event) => {
-					event.stopPropagation();
-					openOrderPanel(ticker, 'Buy to Open', shares, quote);
-				});
-				rightGroup.appendChild(buyBtn);
-			}
-
-			row.appendChild(labelEl);
-			row.appendChild(rightGroup);
-			sharesSection.appendChild(row);
-
-			if (quote && shares > 0 && quote.dividendYield !== null) {
-				const monthlyInterest = (shares * quote.price * quote.dividendYield) / 12;
-				const yieldPct = (quote.dividendYield * 100).toFixed(2);
-				const interestEl = document.createElement('div');
-				interestEl.className = 'share-interest';
-				interestEl.textContent = `Est. ${formatCurrency(monthlyInterest)}/mo (${yieldPct}% yield)`;
-				sharesSection.appendChild(interestEl);
-			}
-		}
-
-		card.appendChild(sharesSection);
-	}
-
+	card.appendChild(actionsGroup);
 	card.appendChild(orderContainer);
 
 	if (liveOrders.length > 0 || dailyTrades.length > 0) {
@@ -905,21 +992,149 @@ function renderAccountCard(
 
 function setStatus(message: string, isError = false): void {
 	const statusEl = document.getElementById('status');
+	const summaryEl = document.getElementById('accounts-summary');
 	const listEl = document.getElementById('accounts-list');
 	if (!statusEl || !listEl) return;
 
+	if (summaryEl) {
+		summaryEl.innerHTML = '';
+		summaryEl.classList.add('hidden');
+	}
 	listEl.innerHTML = '';
 	statusEl.textContent = message;
 	statusEl.className = isError ? 'status status-error' : 'status';
+}
+
+function renderSummaryCard(
+	accounts: AccountExcessCash[],
+	quotes: TickerQuotes,
+	holdingsByAccount: Map<string, SymbolPosition[]>,
+	dividendsByAccount: Map<string, AccountDividends>
+): void {
+	const summaryEl = document.getElementById('accounts-summary');
+	if (!summaryEl) return;
+
+	const currentYear = new Date().getFullYear();
+	const isCurrentYear = selectedDividendYear === currentYear;
+
+	let totalCash = 0;
+	let totalExcessCash = 0;
+	let totalInvested = 0;
+	let totalYearlyInterest = 0;
+	let totalEarnedYtd = 0;
+	let totalEarnedForYear = 0;
+
+	for (const account of accounts) {
+		totalCash += account.cashBalance;
+		totalExcessCash += account.excessCashBalance;
+		const holdings = holdingsByAccount.get(account.accountNumber) ?? [];
+		for (const pos of holdings) {
+			const quote = quotes[pos.symbol];
+			const unitPrice = quote?.price ?? pos.closePrice ?? null;
+			const invested = unitPrice !== null ? pos.quantity * unitPrice : 0;
+			totalInvested += invested;
+			if (invested > 0 && quote?.dividendYield !== null && quote?.dividendYield !== undefined) {
+				totalYearlyInterest += invested * quote.dividendYield;
+			}
+		}
+		const divs = dividendsByAccount.get(account.accountNumber);
+		if (divs) {
+			totalEarnedYtd += divs.byYear[currentYear] ?? 0;
+			totalEarnedForYear += divs.byYear[selectedDividendYear] ?? 0;
+		}
+	}
+
+	const now = new Date();
+	const startOfYear = new Date(currentYear, 0, 1).getTime();
+	const endOfYear = new Date(currentYear + 1, 0, 1).getTime();
+	const remainingFraction = Math.max(0, (endOfYear - now.getTime()) / (endOfYear - startOfYear));
+	const estFullYear = totalEarnedYtd + totalYearlyInterest * remainingFraction;
+	const weightedYieldPct = totalInvested > 0 ? `${((totalYearlyInterest / totalInvested) * 100).toFixed(2)}%` : '—';
+
+	type SummaryStat = { label: string; value: string; accentClass?: string; hasYearSelect?: boolean };
+	const stats: SummaryStat[] = [
+		{ label: 'Total Cash', value: formatCurrency(totalCash) },
+		{
+			label: 'Total Excess Cash',
+			value: formatCurrency(totalExcessCash),
+			accentClass: totalExcessCash < 0 ? 'summary-value-warn' : 'summary-value-ok'
+		},
+		{ label: 'Total Invested', value: formatCurrency(totalInvested) },
+		{ label: 'Earned YTD', value: formatCurrency(totalEarnedYtd), accentClass: 'summary-value-ok' },
+		{
+			label: isCurrentYear ? 'Est. Full Year' : 'Earned in',
+			value: formatCurrency(isCurrentYear ? estFullYear : totalEarnedForYear),
+			accentClass: 'summary-value-ok',
+			hasYearSelect: true
+		},
+		{ label: 'Avg. Yield', value: weightedYieldPct }
+	];
+
+	summaryEl.innerHTML = '';
+
+	const createYearSelect = (): HTMLSelectElement => {
+		const yearSelect = document.createElement('select');
+		yearSelect.className = 'summary-year-select';
+		yearSelect.title = 'Select year';
+		for (let i = 0; i < 5; i += 1) {
+			const yr = currentYear - i;
+			const opt = document.createElement('option');
+			opt.value = String(yr);
+			opt.textContent = String(yr);
+			opt.selected = yr === selectedDividendYear;
+			yearSelect.appendChild(opt);
+		}
+		yearSelect.addEventListener('change', () => {
+			const nextYear = Number.parseInt(yearSelect.value, 10);
+			if (!Number.isInteger(nextYear)) return;
+			selectedDividendYear = nextYear;
+			renderSummaryCard(accounts, quotes, holdingsByAccount, dividendsByAccount);
+			for (const updater of dividendRowUpdaters.values()) {
+				updater(selectedDividendYear);
+			}
+		});
+		return yearSelect;
+	};
+
+	const createStatEl = (stat: SummaryStat): HTMLDivElement => {
+		const item = document.createElement('div');
+		item.className = 'summary-stat';
+
+		const labelEl = document.createElement(stat.hasYearSelect ? 'label' : 'span');
+		labelEl.className = stat.hasYearSelect ? 'summary-label summary-label-with-select' : 'summary-label';
+		if (stat.hasYearSelect) {
+			const textEl = document.createElement('span');
+			textEl.textContent = stat.label;
+			labelEl.appendChild(textEl);
+			labelEl.appendChild(createYearSelect());
+		} else {
+			labelEl.textContent = stat.label;
+		}
+
+		const valueEl = document.createElement('span');
+		valueEl.className = stat.accentClass ? `summary-value ${stat.accentClass}` : 'summary-value';
+		valueEl.textContent = stat.value;
+
+		item.appendChild(labelEl);
+		item.appendChild(valueEl);
+		return item;
+	};
+
+	for (const stat of stats) {
+		summaryEl.appendChild(createStatEl(stat));
+	}
+	summaryEl.classList.remove('hidden');
 }
 
 function renderAccounts(
 	accounts: AccountExcessCash[],
 	quotes: TickerQuotes,
 	autoInvestMap: AutoInvestMap,
+	accountTickerMap: AccountTickerMap,
 	liveOrders: LiveOrderItem[],
 	dailyTrades: DailyTradeRecord[],
 	holdingsByAccount: Map<string, SymbolPosition[]>,
+	dividendsByAccount: Map<string, AccountDividends>,
 	tabId: number,
 	updatedAt: number
 ): void {
@@ -935,8 +1150,10 @@ function renderAccounts(
 	}
 
 	statusEl.classList.add('hidden');
+	renderSummaryCard(accounts, quotes, holdingsByAccount, dividendsByAccount);
 	listEl.innerHTML = '';
 	cardRefreshers.clear();
+	dividendRowUpdaters.clear();
 	for (const account of sortAccountsBySavedOrder(accounts)) {
 		const acctLive = liveOrders.filter((o) => o.accountNumber === account.accountNumber);
 		const acctTrades = dailyTrades.filter((t) => t.accountNumber === account.accountNumber);
@@ -946,9 +1163,11 @@ function renderAccounts(
 				listEl,
 				quotes,
 				autoInvestMap,
+				accountTickerMap,
 				acctLive,
 				acctTrades,
 				holdingsByAccount.get(account.accountNumber),
+				dividendsByAccount.get(account.accountNumber),
 				tabId
 			)
 		);
@@ -972,17 +1191,30 @@ async function loadBalances(): Promise<void> {
 		}
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, quotes, autoInvestMap] = await Promise.all([
+		const [accounts, quotes, autoInvestMap, accountTickerMap] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
 			fetchTickerQuotes(twGet, HOLDING_TICKERS),
-			getAutoInvestAccounts()
+			getAutoInvestAccounts(),
+			getAccountTickers()
 		]);
-		const [liveOrders, filledTrades, holdingsByAccount] = await Promise.all([
+		const [liveOrders, filledTrades, holdingsByAccount, dividendsByAccount] = await Promise.all([
 			fetchAllLiveOrders(twGet, accounts),
 			fetchTodayFilledOrders(twGet, accounts),
-			fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS)
+			fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS),
+			fetchAccountDividends(twGet, accounts, HOLDING_TICKERS)
 		]);
-		renderAccounts(accounts, quotes, autoInvestMap, liveOrders, filledTrades, holdingsByAccount, tabId, Date.now());
+		renderAccounts(
+			accounts,
+			quotes,
+			autoInvestMap,
+			accountTickerMap,
+			liveOrders,
+			filledTrades,
+			holdingsByAccount,
+			dividendsByAccount,
+			tabId,
+			Date.now()
+		);
 	} catch (error) {
 		if (updatedEl) updatedEl.textContent = '';
 		if (error instanceof TwAuthError) {
@@ -1044,6 +1276,10 @@ async function refreshActiveTab(refreshBtn: HTMLButtonElement): Promise<void> {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+	if (new URLSearchParams(location.search).get('mode') === 'embedded') {
+		document.body.classList.add('embedded');
+	}
+
 	const listEl = document.getElementById('accounts-list');
 	if (listEl) {
 		initDragAndDrop(listEl);
