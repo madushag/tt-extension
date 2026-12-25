@@ -1,8 +1,8 @@
 {
 	"manifest_version": 3,
-	"name": "tastytrade Cash Manager",
+	"name": "Cash Manager for tastytrade (Unofficial)",
 	"version": "0.1.0",
-	"description": "Manages idle cash across tastytrade accounts: excess cash after margin, cash ETF allocations, dividends, and SPX boxes.",
+	"description": "Unofficial, community-built tool to manage idle cash across tastytrade accounts. Not affiliated with or endorsed by tastytrade.",
 	"background": {
 		"service_worker": "service-worker.js",
 		"type": "module"
@@ -52,7 +52,7 @@
 		"128": "icons/icon_128x128.png"
 	},
 	"action": {
-		"default_title": "tastytrade Cash Manager",
+		"default_title": "Cash Manager for tastytrade (Unofficial)",
 		"default_icon": {
 			"16": "icons/icon_16x16.png",
 			"32": "icons/icon_32x32.png",

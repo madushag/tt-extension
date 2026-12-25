@@ -176,6 +176,7 @@ export interface LiveOrderItem {
 	orderType: string;
 	timeInForce: string;
 	status: string;
+	source?: string;
 }
 
 export interface TwOrderDryRunData {

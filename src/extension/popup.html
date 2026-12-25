@@ -3,14 +3,22 @@
 <head>
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<title>tastytrade Cash Manager</title>
+	<title>Cash Manager for tastytrade (Unofficial)</title>
 	<link rel="stylesheet" href="styles/popup.css" />
 </head>
 <body>
 	<header class="header">
-		<h1 class="title">tastytrade Cash Manager</h1>
+		<h1 class="title">
+			Cash Manager
+			<span class="unofficial-badge" title="Community-built extension. Not affiliated with or endorsed by tastytrade.">Unofficial</span>
+		</h1>
 		<button id="refresh-btn" class="refresh-btn" type="button">Refresh</button>
 	</header>
+
+	<div id="auto-invest-banner" class="auto-invest-banner hidden" role="status">
+		<span id="auto-invest-banner-text"></span>
+		<button id="auto-invest-stop-all" class="auto-invest-stop-btn" type="button">Stop all Auto-Invest</button>
+	</div>
 
 	<nav class="tab-bar" role="tablist">
 		<button class="tab-btn" type="button" role="tab" data-tab="vbil">Cash Allocations</button>
@@ -165,8 +173,29 @@
 	</main>
 
 	<footer class="footer">
+		<span class="footer-disclaimer">Unofficial extension · not affiliated with tastytrade</span>
 		<span id="updated-at" class="updated-at"></span>
 	</footer>
+
+	<dialog id="auto-invest-dialog" class="consent-dialog" aria-labelledby="auto-invest-dialog-title">
+		<h1 id="auto-invest-dialog-title" class="consent-title">Enable Auto-Invest?</h1>
+		<p class="consent-account" id="auto-invest-dialog-account"></p>
+		<p>Auto-Invest submits <strong>real, live orders</strong> in this account from the background, without asking you to confirm each order.</p>
+		<ul class="consent-list">
+			<li>Orders are Day Limit orders at the current ask (buy) or bid (sell) for your target cash ETF.</li>
+			<li>It runs on your configured schedule whenever a logged-in tastytrade tab is open.</li>
+			<li>Risks include unexpected fills, wide spreads, margin interactions, API changes, and software bugs.</li>
+			<li>This setting stays on this device only. Use <strong>Stop all Auto-Invest</strong> to turn it off immediately.</li>
+		</ul>
+		<label class="box-checkbox consent-ack">
+			<input id="auto-invest-dialog-ack" type="checkbox" />
+			<span>I understand the risks and accept full responsibility for orders this unofficial extension submits.</span>
+		</label>
+		<form method="dialog" class="order-actions">
+			<button class="order-btn order-btn-secondary" value="cancel" autofocus>Cancel</button>
+			<button id="auto-invest-dialog-confirm" class="order-btn order-btn-confirm" value="confirm" disabled>Enable Auto-Invest</button>
+		</form>
+	</dialog>
 
 	<script type="module" src="popup.js"></script>
 </body>

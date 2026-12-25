@@ -18,12 +18,14 @@ export const EXCESS_CASH_NOTIFY_THRESHOLD = 1000;
 export const AUTO_INVEST_CUSHION = 500;
 export const AUTO_INVEST_TICKER = 'VBIL';
 export const NOTIFY_REPEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const AUTO_TRADE_COOLDOWN_MS = 15 * 60 * 1000;
 
 export const NON_BLOCKING_ORDER_WARNING_CODES = new Set(['tif.next_valid_session']);
 export const NOTIFIED_ACCOUNTS_STORAGE_KEY = 'notifiedAccounts';
 export const AUTO_INVEST_ACCOUNTS_STORAGE_KEY = 'autoInvestAccounts';
 export const ACCOUNT_TICKER_STORAGE_KEY = 'twAccountTickers';
 export const AUTO_INVEST_SETTINGS_STORAGE_KEY = 'twAutoInvestSettings';
+export const AUTO_TRADE_LOCKS_STORAGE_KEY = 'autoTradeLocks';
 export const MIN_CHECK_INTERVAL_SECONDS = 5;
 export const CHROME_ALARM_MIN_INTERVAL_MS = 30_000;
 export const AUTO_ORDER_TAG = { source: 'tw-cash-ext-auto', automated: true } as const;

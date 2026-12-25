@@ -12,3 +12,23 @@
 .ipm-module-open > :not(.ipm-module-frame) {
 	display: none !important;
 }
+
+.ipm-ext-link {
+	position: relative;
+}
+
+.ipm-ext-link::after {
+	content: 'EXT';
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	padding: 0 3px;
+	font-size: 8px;
+	font-weight: 700;
+	line-height: 12px;
+	letter-spacing: 0.04em;
+	color: #121214;
+	background-color: #34c759;
+	border-radius: 3px;
+	pointer-events: none;
+}

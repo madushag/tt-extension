@@ -348,7 +348,8 @@ export async function fetchTodayFilledOrders(
 
 export async function fetchAllLiveOrders(
 	twGet: TwGet,
-	accounts: AccountExcessCash[]
+	accounts: AccountExcessCash[],
+	{ strict = false }: { strict?: boolean } = {}
 ): Promise<LiveOrderItem[]> {
 	const perAccount = await Promise.all(
 		accounts.map(async (account) => {
@@ -372,11 +373,13 @@ export async function fetchAllLiveOrders(
 						price: raw.price,
 						orderType: raw['order-type'] || 'Limit',
 						timeInForce: raw['time-in-force'] || 'Day',
-						status: raw.status
+						status: raw.status,
+						source: raw.source
 					});
 				}
 				return items;
-			} catch {
+			} catch (error) {
+				if (strict) throw error;
 				return [];
 			}
 		})

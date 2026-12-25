@@ -97,6 +97,19 @@ const state = {
 let els: BoxElements | null = null;
 let dryRunTimer: number | undefined;
 let targetTimer: number | undefined;
+let dryRunSeq = 0;
+let validatedOrder: { key: string; order: CurrentBoxOrder } | null = null;
+let isSubmitting = false;
+
+function orderKey(current: CurrentBoxOrder): string {
+	return JSON.stringify({ accountNumber: current.accountNumber, order: current.order });
+}
+
+function invalidateValidation(): void {
+	dryRunSeq += 1;
+	validatedOrder = null;
+	if (els) els.submit.disabled = true;
+}
 
 function renderBenchmarkYield(): void {
 	if (!els) return;
@@ -365,18 +378,23 @@ function buildCurrentOrder(): CurrentBoxOrder | null {
 }
 
 async function runDryRun(): Promise<boolean> {
-	if (!els) return false;
-	els.submit.disabled = true;
+	if (!els || isSubmitting) return false;
+	invalidateValidation();
+	const seq = dryRunSeq;
 
 	const current = buildCurrentOrder();
 	if (!current || state.tabId === null) {
 		renderPreviewMessage('Pick strikes, a quantity and a limit price below the strike width.', 'error');
 		return false;
 	}
+	const key = orderKey(current);
 
 	els.preview.classList.add('order-preview-loading');
 	try {
 		const result = await dryRunBoxOrder(createTabTwPost(state.tabId), current.accountNumber, current.order);
+		const latest = buildCurrentOrder();
+		if (seq !== dryRunSeq || isSubmitting || !latest || orderKey(latest) !== key) return false;
+
 		const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
 		const parsedFees = feesRaw ? Math.abs(Number.parseFloat(feesRaw)) : 0;
 		const fees = Number.isFinite(parsedFees) ? parsedFees : 0;
@@ -432,9 +450,11 @@ async function runDryRun(): Promise<boolean> {
 
 		if (hasBlockingWarnings(result)) return false;
 
+		validatedOrder = { key, order: current };
 		els.submit.disabled = false;
 		return true;
 	} catch (error) {
+		if (seq !== dryRunSeq) return false;
 		renderPreviewMessage(error instanceof Error ? error.message : 'Dry-run failed.', 'error');
 		return false;
 	}
@@ -442,7 +462,7 @@ async function runDryRun(): Promise<boolean> {
 
 function scheduleDryRun(): void {
 	if (!els) return;
-	els.submit.disabled = true;
+	invalidateValidation();
 	window.clearTimeout(dryRunTimer);
 	dryRunTimer = window.setTimeout(() => {
 		void runDryRun();
@@ -556,20 +576,35 @@ export async function loadBoxTab(): Promise<void> {
 }
 
 async function submitOrder(): Promise<void> {
-	if (!els) return;
-	const passed = await runDryRun();
-	const current = buildCurrentOrder();
-	if (!passed || !current || state.tabId === null) return;
+	if (!els || isSubmitting || state.tabId === null) return;
+	const snapshot = validatedOrder;
+	const formOrder = buildCurrentOrder();
+	if (!snapshot || !formOrder || orderKey(formOrder) !== snapshot.key) {
+		renderPreviewMessage('Order changed since the preview. Re-validating...', 'error');
+		scheduleDryRun();
+		return;
+	}
 
-	els.submit.disabled = true;
-	renderPreviewMessage('Submitting box order...');
+	isSubmitting = true;
+	invalidateValidation();
+	window.clearTimeout(dryRunTimer);
+	const { accountNumber, order } = snapshot.order;
+	const twPost = createTabTwPost(state.tabId);
+	renderPreviewMessage('Re-checking and submitting box order...');
 	try {
-		const res = await submitBoxOrder(createTabTwPost(state.tabId), current.accountNumber, current.order);
+		const recheck = await dryRunBoxOrder(twPost, accountNumber, order);
+		if (hasBlockingWarnings(recheck)) {
+			renderPreviewMessage('Dry-run now returns warnings. Order not submitted; review and try again.', 'error');
+			return;
+		}
+		const res = await submitBoxOrder(twPost, accountNumber, order);
 		const orderId = res.data?.order?.id;
 		const status = res.data?.order?.status || 'Submitted';
 		renderPreviewMessage(orderId ? `Order #${orderId} (${status})` : `Order ${status}`, 'ok');
 	} catch (error) {
 		renderPreviewMessage(error instanceof Error ? error.message : 'Order submission failed.', 'error');
+	} finally {
+		isSubmitting = false;
 	}
 }
 

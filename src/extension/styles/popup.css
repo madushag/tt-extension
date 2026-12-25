@@ -542,8 +542,102 @@ body {
 }
 
 .footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
 	padding: 4px 12px 9px;
-	text-align: right;
+}
+
+.footer-disclaimer {
+	font-size: 11px;
+	color: #71717a;
+}
+
+.unofficial-badge {
+	margin-left: 6px;
+	padding: 1px 6px;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	vertical-align: middle;
+	color: #121214;
+	background-color: #34c759;
+	border-radius: 3px;
+	cursor: help;
+}
+
+.auto-invest-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 7px 14px;
+	font-size: 12px;
+	color: #fbbf24;
+	background-color: #2a2110;
+	border-bottom: 1px solid #5c4614;
+}
+
+.auto-invest-stop-btn {
+	flex-shrink: 0;
+	padding: 4px 10px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #fff;
+	background-color: #b91c1c;
+	border: 1px solid #dc2626;
+	border-radius: 3px;
+	cursor: pointer;
+}
+
+.auto-invest-stop-btn:hover {
+	background-color: #dc2626;
+}
+
+.consent-dialog {
+	margin: auto;
+	max-width: 440px;
+	padding: 16px 18px;
+	font-size: 13px;
+	line-height: 1.45;
+	color: #e5e7eb;
+	background-color: #1b1b1f;
+	border: 1px solid #3c3c44;
+	border-radius: 6px;
+}
+
+.consent-dialog:modal {
+	overscroll-behavior: contain;
+}
+
+.consent-dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
+	background-color: rgb(0 0 0 / 60%);
+}
+
+.consent-title {
+	margin-bottom: 4px;
+	font-size: 16px;
+	font-weight: 600;
+	color: #f87171;
+}
+
+.consent-account {
+	margin-bottom: 8px;
+	font-weight: 600;
+	color: #f4f4f5;
+}
+
+.consent-list {
+	margin: 8px 0 10px 18px;
+	color: #a1a1aa;
+}
+
+.consent-ack {
+	margin-bottom: 10px;
 }
 
 .updated-at {

@@ -85,18 +85,18 @@ function isSameRecord(a: Record<string, unknown>, b: Record<string, unknown>): b
 }
 
 async function getAccountTickers(): Promise<AccountTickerMap> {
-	const result = await chrome.storage.sync.get(ACCOUNT_TICKER_STORAGE_KEY);
+	const result = await chrome.storage.local.get(ACCOUNT_TICKER_STORAGE_KEY);
 	return (result[ACCOUNT_TICKER_STORAGE_KEY] as AccountTickerMap | undefined) ?? {};
 }
 
 async function setAccountTicker(accountNumber: string, ticker: string): Promise<void> {
 	const current = await getAccountTickers();
 	current[accountNumber] = ticker;
-	await chrome.storage.sync.set({ [ACCOUNT_TICKER_STORAGE_KEY]: current });
+	await chrome.storage.local.set({ [ACCOUNT_TICKER_STORAGE_KEY]: current });
 }
 
 async function getAutoInvestAccounts(): Promise<AutoInvestMap> {
-	const result = await chrome.storage.sync.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
+	const result = await chrome.storage.local.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
 	return (result[AUTO_INVEST_ACCOUNTS_STORAGE_KEY] as AutoInvestMap | undefined) ?? {};
 }
 
@@ -107,7 +107,55 @@ async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Pr
 	} else {
 		delete current[accountNumber];
 	}
-	await chrome.storage.sync.set({ [AUTO_INVEST_ACCOUNTS_STORAGE_KEY]: current });
+	await chrome.storage.local.set({ [AUTO_INVEST_ACCOUNTS_STORAGE_KEY]: current });
+}
+
+async function stopAllAutoInvest(): Promise<void> {
+	await chrome.storage.local.remove(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
+}
+
+function confirmAutoInvest(account: AccountExcessCash): Promise<boolean> {
+	const dialog = document.getElementById('auto-invest-dialog') as HTMLDialogElement | null;
+	const accountEl = document.getElementById('auto-invest-dialog-account');
+	const ackEl = document.getElementById('auto-invest-dialog-ack') as HTMLInputElement | null;
+	const confirmBtn = document.getElementById('auto-invest-dialog-confirm') as HTMLButtonElement | null;
+	if (!dialog || !accountEl || !ackEl || !confirmBtn) return Promise.resolve(false);
+
+	accountEl.textContent = `${account.accountName} (${account.accountNumber})`;
+	ackEl.checked = false;
+	confirmBtn.disabled = true;
+	dialog.returnValue = '';
+
+	return new Promise((resolve) => {
+		const onAckChange = (): void => {
+			confirmBtn.disabled = !ackEl.checked;
+		};
+		ackEl.addEventListener('change', onAckChange);
+		dialog.addEventListener(
+			'close',
+			() => {
+				ackEl.removeEventListener('change', onAckChange);
+				const confirmed = dialog.returnValue === 'confirm' && ackEl.checked;
+				dialog.returnValue = '';
+				resolve(confirmed);
+			},
+			{ once: true }
+		);
+		dialog.showModal();
+	});
+}
+
+function renderAutoInvestBanner(autoInvestMap: AutoInvestMap): void {
+	const banner = document.getElementById('auto-invest-banner');
+	const textEl = document.getElementById('auto-invest-banner-text');
+	if (!banner || !textEl) return;
+	const count = Object.values(autoInvestMap).filter(Boolean).length;
+	banner.classList.toggle('hidden', count === 0);
+	textEl.textContent = `Auto-Invest is active on ${count} ${count === 1 ? 'account' : 'accounts'} and can submit live orders.`;
+}
+
+async function refreshAutoInvestBanner(): Promise<void> {
+	renderAutoInvestBanner(await getAutoInvestAccounts());
 }
 
 function createMetricRow(label: string, value: number, isHighlight = false, isWarning = false): HTMLDivElement {
@@ -915,8 +963,13 @@ function renderAccountCard(
 	renderAutoProposal(autoCheckbox.checked);
 	renderSharesSection();
 
-	autoCheckbox.addEventListener('change', () => {
+	autoCheckbox.addEventListener('change', async () => {
 		const enabled = autoCheckbox.checked;
+		if (enabled) {
+			autoCheckbox.checked = false;
+			if (!(await confirmAutoInvest(account))) return;
+			autoCheckbox.checked = true;
+		}
 		autoInvestMap[account.accountNumber] = enabled;
 		void setAutoInvestAccount(account.accountNumber, enabled);
 		renderAutoProposal(enabled);
@@ -1468,6 +1521,11 @@ document.addEventListener('DOMContentLoaded', () => {
 		void refreshActiveTab(refreshBtn);
 	});
 
+	document.getElementById('auto-invest-stop-all')?.addEventListener('click', () => {
+		void stopAllAutoInvest();
+	});
+	void refreshAutoInvestBanner();
+
 	window.addEventListener('message', (event) => {
 		if (event.origin !== TW_SITE_ORIGIN || event.data?.type !== MSG_MODULE_SHOWN) return;
 		if (refreshBtn && !refreshBtn.disabled) void refreshActiveTab(refreshBtn);
@@ -1483,10 +1541,16 @@ document.addEventListener('DOMContentLoaded', () => {
 			}
 		}
 
+		if (area === 'local' && changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY]) {
+			renderAutoInvestBanner(
+				(changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY].newValue as AutoInvestMap | undefined) ?? {}
+			);
+		}
+
 		if (!lastViewData) return;
 		let changed = false;
 
-		if (area === 'sync') {
+		if (area === 'local') {
 			const autoChange = changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY];
 			if (autoChange) {
 				const next = (autoChange.newValue as AutoInvestMap | undefined) ?? {};
@@ -1503,9 +1567,7 @@ document.addEventListener('DOMContentLoaded', () => {
 					changed = true;
 				}
 			}
-		}
 
-		if (area === 'local') {
 			const orderChange = changes[ACCOUNT_ORDER_STORAGE_KEY];
 			if (orderChange) {
 				const next = Array.isArray(orderChange.newValue) ? (orderChange.newValue as string[]) : [];

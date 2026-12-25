@@ -1,6 +1,7 @@
 (function () {
 	// Injects the extension as a native-looking module in the tastytrade left sidebar.
 	const MODULE_LABEL = 'Cash';
+	const MODULE_TITLE = 'Cash Manager (unofficial extension, not affiliated with tastytrade)';
 	const MODULE_ELEMENT_ID = 'IPM:cash:link';
 	const MODULE_URL = chrome.runtime.getURL('popup.html?mode=embedded');
 	const MSG_MODULE_SHOWN = 'IPM_MODULE_SHOWN';
@@ -13,6 +14,7 @@
 	const ACTIVE_CLASS = 'active';
 	const OPEN_CLASS = 'ipm-module-open';
 	const FRAME_CLASS = 'ipm-module-frame';
+	const EXT_LINK_CLASS = 'ipm-ext-link';
 
 	const SVG_NS = 'http://www.w3.org/2000/svg';
 	const ICON_PATHS = [
@@ -59,6 +61,9 @@
 		link.setAttribute('role', 'button');
 		link.setAttribute('tabindex', '0');
 		link.setAttribute('data-element-id', MODULE_ELEMENT_ID);
+		link.setAttribute('title', MODULE_TITLE);
+		link.setAttribute('aria-label', MODULE_TITLE);
+		link.classList.add(EXT_LINK_CLASS);
 		link.classList.toggle(ACTIVE_CLASS, isOpen);
 
 		const templateSvg = link.querySelector('svg');
@@ -87,7 +92,7 @@
 			frame = document.createElement('iframe');
 			frame.className = FRAME_CLASS;
 			frame.src = MODULE_URL;
-			frame.title = MODULE_LABEL;
+			frame.title = MODULE_TITLE;
 			pane.appendChild(frame);
 		}
 		return frame;
