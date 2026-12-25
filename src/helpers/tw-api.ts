@@ -16,6 +16,7 @@ import type {
 	DailyTradeRecord,
 	LiveOrderItem,
 	OrderTag,
+	SymbolPosition,
 	TickerQuotes,
 	TwAccountSummary,
 	TwAccountsResponse,
@@ -54,6 +55,20 @@ interface TwMarketMetricItem {
 interface TwMarketMetricsResponse {
 	data?: {
 		items?: TwMarketMetricItem[];
+	};
+}
+
+interface TwRawPosition {
+	symbol?: string;
+	quantity?: string | number;
+	'quantity-direction'?: string;
+	'close-price'?: string | number;
+	'average-open-price'?: string | number;
+}
+
+interface TwPositionsResponse {
+	data?: {
+		items?: TwRawPosition[];
 	};
 }
 
@@ -455,6 +470,61 @@ export async function fetchSingleAccountExcessCash(
 export async function fetchAllAccountExcessCash(twGet: TwGet): Promise<AccountExcessCash[]> {
 	const accounts = await fetchAccounts(twGet);
 	return Promise.all(accounts.map((account) => fetchAccountBalance(account, twGet)));
+}
+
+export async function fetchSymbolPositions(
+	twGet: TwGet,
+	accounts: AccountExcessCash[],
+	symbols: readonly string[]
+): Promise<Map<string, SymbolPosition[]>> {
+	const symbolSet = new Set(symbols);
+	const entries = await Promise.all(
+		accounts.map(async (account): Promise<[string, SymbolPosition[]] | null> => {
+			try {
+				const payload = await twGet<TwPositionsResponse>(
+					`/accounts/${encodeURIComponent(account.accountNumber)}/positions`
+				);
+				const bySymbol = new Map<string, SymbolPosition>();
+				for (const item of payload.data?.items ?? []) {
+					if (!item.symbol || !symbolSet.has(item.symbol)) continue;
+					const rawQty =
+						typeof item.quantity === 'number'
+							? item.quantity
+							: Number.parseFloat(item.quantity ?? '0');
+					if (!Number.isFinite(rawQty) || rawQty === 0) continue;
+					const sign = item['quantity-direction'] === 'Short' ? -1 : 1;
+					const signedQty = sign * Math.abs(rawQty);
+					const closePrice =
+						parsePositivePrice(item['close-price']) ??
+						parsePositivePrice(item['average-open-price']);
+					const existing = bySymbol.get(item.symbol);
+					if (existing) {
+						existing.quantity += signedQty;
+						existing.closePrice = closePrice ?? existing.closePrice;
+					} else {
+						bySymbol.set(item.symbol, {
+							accountNumber: account.accountNumber,
+							symbol: item.symbol,
+							quantity: signedQty,
+							closePrice
+						});
+					}
+				}
+				const ordered = symbols
+					.map((sym) => bySymbol.get(sym))
+					.filter((pos): pos is SymbolPosition => Boolean(pos && pos.quantity > 0));
+				return [account.accountNumber, ordered];
+			} catch {
+				return null;
+			}
+		})
+	);
+
+	const map = new Map<string, SymbolPosition[]>();
+	for (const entry of entries) {
+		if (entry) map.set(entry[0], entry[1]);
+	}
+	return map;
 }
 
 function parsePositivePrice(value?: string | number): number | null {

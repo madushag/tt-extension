@@ -50,6 +50,13 @@ export interface TickerQuote {
 
 export type TickerQuotes = Record<string, TickerQuote | null>;
 
+export interface SymbolPosition {
+	accountNumber: string;
+	symbol: string;
+	quantity: number;
+	closePrice: number | null;
+}
+
 export type TwOrderType = 'Limit' | 'Market';
 export type TwTimeInForce = 'Day' | 'GTC' | 'Ext' | 'GTC Ext';
 export type TwOrderAction = 'Buy to Open' | 'Sell to Close';

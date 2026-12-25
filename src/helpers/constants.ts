@@ -7,6 +7,7 @@ export const MSG_AUTO_TRADE_EXECUTED = 'AUTO_TRADE_EXECUTED';
 export const ACCOUNT_ORDER_STORAGE_KEY = 'twAccountOrder';
 
 export const TARGET_TICKERS = ['VBIL'] as const;
+export const HOLDING_TICKERS = ['VBIL', 'BIL', 'SGOV'] as const;
 
 export const ACCOUNT_CHECK_ALARM_NAME = 'excess-cash-check';
 export const ACCOUNT_CHECK_INTERVAL_MINUTES = 0.5;

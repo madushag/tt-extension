@@ -163,6 +163,27 @@ body {
 	color: #ef4444;
 }
 
+.holding-section {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px dashed #2c2c33;
+}
+
+.holding-interest-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 8px;
+	padding: 2px 0;
+	font-size: 12px;
+	color: #9ca3af;
+}
+
+.holding-interest-value {
+	font-variant-numeric: tabular-nums;
+	color: #4ea96b;
+}
+
 .shares-section {
 	margin-top: 6px;
 	padding-top: 6px;

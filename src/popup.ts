@@ -6,6 +6,7 @@ import {
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_CUSHION,
 	AUTO_INVEST_TICKER,
+	HOLDING_TICKERS,
 	MANUAL_ORDER_TAG,
 	MSG_AUTO_TRADE_EXECUTED,
 	TARGET_TICKERS
@@ -20,6 +21,7 @@ import {
 	fetchAllAccountExcessCash,
 	fetchAllLiveOrders,
 	fetchSingleAccountExcessCash,
+	fetchSymbolPositions,
 	fetchTickerQuotes,
 	fetchTodayFilledOrders,
 	findTastytradeTabId,
@@ -31,6 +33,7 @@ import type {
 	AccountExcessCash,
 	DailyTradeRecord,
 	LiveOrderItem,
+	SymbolPosition,
 	TickerQuote,
 	TickerQuotes,
 	TwOrderAction,
@@ -517,6 +520,7 @@ function renderAccountCard(
 	autoInvestMap: AutoInvestMap,
 	liveOrders: LiveOrderItem[],
 	dailyTrades: DailyTradeRecord[],
+	holdings: SymbolPosition[] | undefined,
 	tabId: number
 ): HTMLDivElement {
 	const card = document.createElement('div');
@@ -573,6 +577,45 @@ function renderAccountCard(
 
 	card.appendChild(createMetricRow('Excess Cash Balance', account.excessCashBalance, true, isNegative));
 
+	if (holdings !== undefined) {
+		const holdingSection = document.createElement('div');
+		holdingSection.className = 'holding-section';
+
+		if (holdings.length === 0) {
+			holdingSection.appendChild(createMetricRow(`${HOLDING_TICKERS.join('/')} Invested`, 0));
+		} else {
+			for (const pos of holdings) {
+				const quote = quotes[pos.symbol];
+				const unitPrice = quote?.price ?? pos.closePrice ?? null;
+				const investedCash = unitPrice !== null ? pos.quantity * unitPrice : 0;
+				const holdingLabel = `${pos.symbol} Invested (${pos.quantity.toLocaleString()} sh)`;
+				holdingSection.appendChild(createMetricRow(holdingLabel, investedCash));
+
+				if (investedCash > 0 && quote?.dividendYield !== null && quote?.dividendYield !== undefined) {
+					const yearlyInterest = investedCash * quote.dividendYield;
+					const monthlyInterest = yearlyInterest / 12;
+					const yieldPct = (quote.dividendYield * 100).toFixed(2);
+
+					const interestRow = document.createElement('div');
+					interestRow.className = 'holding-interest-row';
+
+					const interestLabel = document.createElement('span');
+					interestLabel.textContent = `Est. Interest (${yieldPct}%)`;
+
+					const interestValue = document.createElement('span');
+					interestValue.className = 'holding-interest-value';
+					interestValue.textContent = `${formatCurrency(monthlyInterest)}/mo · ${formatCurrency(yearlyInterest)}/yr`;
+
+					interestRow.appendChild(interestLabel);
+					interestRow.appendChild(interestValue);
+					holdingSection.appendChild(interestRow);
+				}
+			}
+		}
+
+		card.appendChild(holdingSection);
+	}
+
 	const orderContainer = document.createElement('div');
 	orderContainer.className = 'order-container';
 
@@ -584,9 +627,10 @@ function renderAccountCard(
 					fetchSingleAccountExcessCash(twGet, account.accountNumber, account.accountName),
 					getAutoInvestAccounts()
 				]);
-				const [latestLiveOrders, latestFilledTrades] = await Promise.all([
+				const [latestLiveOrders, latestFilledTrades, latestHoldings] = await Promise.all([
 					fetchAllLiveOrders(twGet, [updated]),
-					fetchTodayFilledOrders(twGet, [updated])
+					fetchTodayFilledOrders(twGet, [updated]),
+					fetchSymbolPositions(twGet, [updated], HOLDING_TICKERS)
 				]);
 				const updatedCard = renderAccountCard(
 					updated,
@@ -595,6 +639,7 @@ function renderAccountCard(
 					latestAutoInvest,
 					latestLiveOrders,
 					latestFilledTrades,
+					latestHoldings.get(updated.accountNumber),
 					tabId
 				);
 				card.replaceWith(updatedCard);
@@ -874,6 +919,7 @@ function renderAccounts(
 	autoInvestMap: AutoInvestMap,
 	liveOrders: LiveOrderItem[],
 	dailyTrades: DailyTradeRecord[],
+	holdingsByAccount: Map<string, SymbolPosition[]>,
 	tabId: number,
 	updatedAt: number
 ): void {
@@ -895,7 +941,16 @@ function renderAccounts(
 		const acctLive = liveOrders.filter((o) => o.accountNumber === account.accountNumber);
 		const acctTrades = dailyTrades.filter((t) => t.accountNumber === account.accountNumber);
 		listEl.appendChild(
-			renderAccountCard(account, listEl, quotes, autoInvestMap, acctLive, acctTrades, tabId)
+			renderAccountCard(
+				account,
+				listEl,
+				quotes,
+				autoInvestMap,
+				acctLive,
+				acctTrades,
+				holdingsByAccount.get(account.accountNumber),
+				tabId
+			)
 		);
 	}
 
@@ -919,14 +974,15 @@ async function loadBalances(): Promise<void> {
 		const twGet = createTabTwGet(tabId);
 		const [accounts, quotes, autoInvestMap] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
-			fetchTickerQuotes(twGet, TARGET_TICKERS),
+			fetchTickerQuotes(twGet, HOLDING_TICKERS),
 			getAutoInvestAccounts()
 		]);
-		const [liveOrders, filledTrades] = await Promise.all([
+		const [liveOrders, filledTrades, holdingsByAccount] = await Promise.all([
 			fetchAllLiveOrders(twGet, accounts),
-			fetchTodayFilledOrders(twGet, accounts)
+			fetchTodayFilledOrders(twGet, accounts),
+			fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS)
 		]);
-		renderAccounts(accounts, quotes, autoInvestMap, liveOrders, filledTrades, tabId, Date.now());
+		renderAccounts(accounts, quotes, autoInvestMap, liveOrders, filledTrades, holdingsByAccount, tabId, Date.now());
 	} catch (error) {
 		if (updatedEl) updatedEl.textContent = '';
 		if (error instanceof TwAuthError) {
