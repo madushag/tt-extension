@@ -70,7 +70,7 @@ body {
 }
 
 .hidden {
-	display: none;
+	display: none !important;
 }
 
 .accounts-list {
@@ -922,7 +922,28 @@ body.embedded .account-trades {
 	grid-column: 1 / -1;
 }
 
-body.embedded #tab-box {
+body.embedded #tab-box,
+body.embedded #tab-settings {
 	max-width: 760px;
 	margin: 0 auto;
+}
+
+.settings-card {
+	gap: 8px;
+}
+
+.settings-hint {
+	font-size: 12px;
+	color: #8e8e98;
+	margin-top: -4px;
+}
+
+.settings-status {
+	min-height: 16px;
+	font-size: 12px;
+	color: #34c759;
+}
+
+.settings-status.settings-status-error {
+	color: #f87171;
 }

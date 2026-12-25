@@ -1,17 +1,18 @@
 import {
 	ACCOUNT_CHECK_ALARM_NAME,
-	ACCOUNT_CHECK_INTERVAL_MINUTES,
-	ACCOUNT_CHECK_SUB_INTERVAL_MS,
 	ACCOUNT_TICKER_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
+	AUTO_INVEST_SETTINGS_STORAGE_KEY,
 	AUTO_INVEST_TICKER,
 	AUTO_ORDER_TAG,
+	CHROME_ALARM_MIN_INTERVAL_MS,
 	EXCESS_CASH_NOTIFY_THRESHOLD,
 	HOLDING_TICKERS,
 	MSG_AUTO_TRADE_EXECUTED,
 	NOTIFIED_ACCOUNTS_STORAGE_KEY,
 	NOTIFY_REPEAT_INTERVAL_MS
 } from './helpers/constants.js';
+import { getAutoInvestSettings, getCheckIntervalMs } from './helpers/settings.js';
 import {
 	computeAutoTradeProposal,
 	createTabTwGet,
@@ -179,10 +180,11 @@ async function checkExcessCash(): Promise<void> {
 			return;
 		}
 
-		const [notified, autoInvest, accountTickers] = await Promise.all([
+		const [notified, autoInvest, accountTickers, settings] = await Promise.all([
 			getNotifiedAccounts(),
 			getAutoInvestAccounts(),
-			getAccountTickers()
+			getAccountTickers(),
+			getAutoInvestSettings()
 		]);
 		const now = Date.now();
 
@@ -193,7 +195,13 @@ async function checkExcessCash(): Promise<void> {
 			const ticker = accountTickers[key] || AUTO_INVEST_TICKER;
 
 			if (isAutoInvest) {
-				const proposal = computeAutoTradeProposal(account, quotes, ticker, holdingsByAccount.get(key) ?? []);
+				const proposal = computeAutoTradeProposal(
+					account,
+					quotes,
+					ticker,
+					holdingsByAccount.get(key) ?? [],
+					settings.cashCushion
+				);
 				if (proposal?.blocked) {
 					const lastWarnedAt = notified[blockedKey];
 					if (typeof lastWarnedAt !== 'number' || now - lastWarnedAt >= NOTIFY_REPEAT_INTERVAL_MS) {
@@ -232,13 +240,55 @@ async function checkExcessCash(): Promise<void> {
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
-chrome.alarms.create(ACCOUNT_CHECK_ALARM_NAME, { periodInMinutes: ACCOUNT_CHECK_INTERVAL_MINUTES });
+let subIntervalTimers: ReturnType<typeof setTimeout>[] = [];
+
+function clearSubIntervalTimers(): void {
+	for (const timer of subIntervalTimers) {
+		clearTimeout(timer);
+	}
+	subIntervalTimers = [];
+}
+
+async function scheduleCheckAlarm(): Promise<void> {
+	clearSubIntervalTimers();
+	const settings = await getAutoInvestSettings();
+	const intervalMs = getCheckIntervalMs(settings);
+	const periodInMinutes = Math.max(CHROME_ALARM_MIN_INTERVAL_MS, intervalMs) / 60_000;
+	await chrome.alarms.clear(ACCOUNT_CHECK_ALARM_NAME);
+	chrome.alarms.create(ACCOUNT_CHECK_ALARM_NAME, { periodInMinutes });
+}
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-	if (alarm.name === ACCOUNT_CHECK_ALARM_NAME) {
-		void checkExcessCash();
-		setTimeout(() => {
-			void checkExcessCash();
-		}, ACCOUNT_CHECK_SUB_INTERVAL_MS);
+	if (alarm.name !== ACCOUNT_CHECK_ALARM_NAME) return;
+	clearSubIntervalTimers();
+	void checkExcessCash();
+
+	void getAutoInvestSettings().then((settings) => {
+		const intervalMs = getCheckIntervalMs(settings);
+		if (intervalMs < CHROME_ALARM_MIN_INTERVAL_MS) {
+			for (let delay = intervalMs; delay < CHROME_ALARM_MIN_INTERVAL_MS; delay += intervalMs) {
+				subIntervalTimers.push(
+					setTimeout(() => {
+						void checkExcessCash();
+					}, delay)
+				);
+			}
+		}
+	});
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+	if (area === 'sync' && changes[AUTO_INVEST_SETTINGS_STORAGE_KEY]) {
+		void scheduleCheckAlarm();
 	}
 });
+
+chrome.runtime.onInstalled.addListener(() => {
+	void scheduleCheckAlarm();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+	void scheduleCheckAlarm();
+});
+
+void scheduleCheckAlarm();

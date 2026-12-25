@@ -166,24 +166,25 @@ export function computeAutoTradeProposal(
 	account: AccountExcessCash,
 	quotes: TickerQuotes,
 	selectedTicker: string = AUTO_INVEST_TICKER,
-	holdings: SymbolPosition[] = []
+	holdings: SymbolPosition[] = [],
+	cashCushion: number = AUTO_INVEST_CUSHION
 ): AutoTradeProposal | null {
 	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
 		const price = quotes[selectedTicker]?.price;
 		if (!price || !Number.isFinite(price) || price <= 0) return null;
-		const investable = account.excessCashBalance - AUTO_INVEST_CUSHION;
+		const investable = account.excessCashBalance - cashCushion;
 		const quantity = Math.floor(investable / price);
 		if (quantity <= 0) return null;
 		return {
 			action: 'Buy to Open',
 			symbol: selectedTicker,
 			quantity,
-			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${AUTO_INVEST_CUSHION} cushion)`
+			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${cashCushion.toLocaleString()} cushion)`
 		};
 	}
 
 	if (account.excessCashBalance < 0) {
-		const needed = AUTO_INVEST_CUSHION - account.excessCashBalance;
+		const needed = cashCushion - account.excessCashBalance;
 		const candidates = holdings
 			.map((pos) => ({ pos, price: quotes[pos.symbol]?.price ?? pos.closePrice ?? 0 }))
 			.filter(({ pos, price }) => price > 0 && pos.quantity > 0);
@@ -215,7 +216,7 @@ export function computeAutoTradeProposal(
 			action: 'Sell to Close',
 			symbol: pick.pos.symbol,
 			quantity,
-			reason: `Excess negative — sell ${pick.pos.symbol} to restore $${AUTO_INVEST_CUSHION} cushion`
+			reason: `Excess negative — sell ${pick.pos.symbol} to restore $${cashCushion.toLocaleString()} cushion`
 		};
 	}
 

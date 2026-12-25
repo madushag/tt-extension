@@ -5,15 +5,17 @@ import {
 	ACCOUNT_TICKER_STORAGE_KEY,
 	ACTIVE_TAB_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
-	AUTO_INVEST_CUSHION,
+	AUTO_INVEST_SETTINGS_STORAGE_KEY,
 	AUTO_INVEST_TICKER,
 	HOLDING_TICKERS,
 	MANUAL_ORDER_TAG,
+	MIN_CHECK_INTERVAL_SECONDS,
 	MSG_AUTO_TRADE_EXECUTED,
 	MSG_MODULE_SHOWN,
 	TARGET_TICKERS,
 	TW_SITE_ORIGIN
 } from './helpers/constants.js';
+import { getAutoInvestSettings, normalizeAutoInvestSettings, saveAutoInvestSettings } from './helpers/settings.js';
 import {
 	cancelOrder,
 	computeAutoTradeProposal,
@@ -36,6 +38,9 @@ import {
 import type {
 	AccountDividends,
 	AccountExcessCash,
+	AutoInvestSettings,
+	CheckFrequencyPreset,
+	CheckFrequencyUnit,
 	DailyTradeRecord,
 	LiveOrderItem,
 	SymbolPosition,
@@ -54,6 +59,7 @@ interface CashViewData {
 	quotes: TickerQuotes;
 	autoInvestMap: AutoInvestMap;
 	accountTickerMap: AccountTickerMap;
+	cashCushion: number;
 	liveOrders: LiveOrderItem[];
 	dailyTrades: DailyTradeRecord[];
 	holdingsByAccount: Map<string, SymbolPosition[]>;
@@ -564,6 +570,7 @@ function renderAccountCard(
 	quotes: TickerQuotes,
 	autoInvestMap: AutoInvestMap,
 	accountTickerMap: AccountTickerMap,
+	cashCushion: number,
 	liveOrders: LiveOrderItem[],
 	dailyTrades: DailyTradeRecord[],
 	holdings: SymbolPosition[] | undefined,
@@ -694,10 +701,11 @@ function renderAccountCard(
 		void (async () => {
 			try {
 				const twGet = createTabTwGet(tabId);
-				const [updated, latestAutoInvest, latestAccountTickers] = await Promise.all([
+				const [updated, latestAutoInvest, latestAccountTickers, latestSettings] = await Promise.all([
 					fetchSingleAccountExcessCash(twGet, account.accountNumber, account.accountName),
 					getAutoInvestAccounts(),
-					getAccountTickers()
+					getAccountTickers(),
+					getAutoInvestSettings()
 				]);
 				const [latestLiveOrders, latestFilledTrades, latestHoldings, latestDividends] = await Promise.all([
 					fetchAllLiveOrders(twGet, [updated]),
@@ -711,6 +719,7 @@ function renderAccountCard(
 					quotes,
 					latestAutoInvest,
 					latestAccountTickers,
+					latestSettings.cashCushion,
 					latestLiveOrders,
 					latestFilledTrades,
 					latestHoldings.get(updated.accountNumber),
@@ -799,7 +808,7 @@ function renderAccountCard(
 
 	const autoSuffix = document.createElement('span');
 	autoSuffix.className = 'auto-invest-suffix';
-	autoSuffix.textContent = `($${AUTO_INVEST_CUSHION} cushion)`;
+	autoSuffix.textContent = `($${cashCushion.toLocaleString()} cushion)`;
 
 	autoInvestRow.appendChild(autoLabel);
 	autoInvestRow.appendChild(tickerSelect);
@@ -813,7 +822,7 @@ function renderAccountCard(
 	const renderAutoProposal = (enabled: boolean): void => {
 		proposalContainer.innerHTML = '';
 		if (!enabled) return;
-		const proposal = computeAutoTradeProposal(account, quotes, selectedTicker, holdings ?? []);
+		const proposal = computeAutoTradeProposal(account, quotes, selectedTicker, holdings ?? [], cashCushion);
 		if (!proposal) return;
 
 		const banner = document.createElement('div');
@@ -844,7 +853,7 @@ function renderAccountCard(
 		proposalContainer.appendChild(banner);
 	};
 
-	const investableCash = account.excessCashBalance - AUTO_INVEST_CUSHION;
+	const investableCash = account.excessCashBalance - cashCushion;
 	const sharesSection = document.createElement('div');
 	sharesSection.className = 'shares-section';
 
@@ -1178,6 +1187,7 @@ function renderAccounts(data: CashViewData): void {
 		quotes,
 		autoInvestMap,
 		accountTickerMap,
+		cashCushion,
 		liveOrders,
 		dailyTrades,
 		holdingsByAccount,
@@ -1211,6 +1221,7 @@ function renderAccounts(data: CashViewData): void {
 				quotes,
 				autoInvestMap,
 				accountTickerMap,
+				cashCushion,
 				acctLive,
 				acctTrades,
 				holdingsByAccount.get(account.accountNumber),
@@ -1238,11 +1249,12 @@ async function loadBalances(): Promise<void> {
 		}
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, quotes, autoInvestMap, accountTickerMap] = await Promise.all([
+		const [accounts, quotes, autoInvestMap, accountTickerMap, settings] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
 			fetchTickerQuotes(twGet, HOLDING_TICKERS),
 			getAutoInvestAccounts(),
 			getAccountTickers(),
+			getAutoInvestSettings(),
 			loadSavedAccountOrder()
 		]);
 		const [liveOrders, filledTrades, holdingsByAccount, dividendsByAccount] = await Promise.all([
@@ -1256,6 +1268,7 @@ async function loadBalances(): Promise<void> {
 			quotes,
 			autoInvestMap,
 			accountTickerMap,
+			cashCushion: settings.cashCushion,
 			liveOrders,
 			dailyTrades: filledTrades,
 			holdingsByAccount,
@@ -1278,15 +1291,112 @@ async function loadBalances(): Promise<void> {
 	}
 }
 
-type TabId = 'vbil' | 'box';
+type TabId = 'vbil' | 'box' | 'settings';
 
 let activeTab: TabId = 'vbil';
 let isBoxTabLoaded = false;
+let settingsStatusTimer: number | undefined;
+
+function populateSettingsForm(settings: AutoInvestSettings): void {
+	const presetEl = document.getElementById('settings-freq-preset') as HTMLSelectElement | null;
+	const customRowEl = document.getElementById('settings-custom-freq-row');
+	const customValEl = document.getElementById('settings-custom-value') as HTMLInputElement | null;
+	const customUnitEl = document.getElementById('settings-custom-unit') as HTMLSelectElement | null;
+	const hintEl = document.getElementById('settings-freq-hint');
+	const cushionEl = document.getElementById('settings-cash-cushion') as HTMLInputElement | null;
+
+	if (presetEl) presetEl.value = settings.frequencyPreset;
+	if (customValEl) customValEl.value = String(settings.customValue);
+	if (customUnitEl) customUnitEl.value = settings.customUnit;
+	if (cushionEl) cushionEl.value = String(settings.cashCushion);
+
+	const isCustom = settings.frequencyPreset === 'custom';
+	customRowEl?.classList.toggle('hidden', !isCustom);
+	hintEl?.classList.toggle('hidden', !isCustom);
+}
+
+async function loadSettingsTab(): Promise<void> {
+	const settings = await getAutoInvestSettings();
+	populateSettingsForm(settings);
+}
+
+function initSettingsTab(): void {
+	const formEl = document.getElementById('settings-form') as HTMLFormElement | null;
+	const presetEl = document.getElementById('settings-freq-preset') as HTMLSelectElement | null;
+	const customRowEl = document.getElementById('settings-custom-freq-row');
+	const customValEl = document.getElementById('settings-custom-value') as HTMLInputElement | null;
+	const customUnitEl = document.getElementById('settings-custom-unit') as HTMLSelectElement | null;
+	const hintEl = document.getElementById('settings-freq-hint');
+	const cushionEl = document.getElementById('settings-cash-cushion') as HTMLInputElement | null;
+	const statusEl = document.getElementById('settings-status');
+
+	const setSettingsStatus = (message: string, isError = false): void => {
+		if (!statusEl) return;
+		window.clearTimeout(settingsStatusTimer);
+		statusEl.textContent = message;
+		statusEl.className = isError ? 'settings-status settings-status-error' : 'settings-status';
+		if (!isError && message) {
+			settingsStatusTimer = window.setTimeout(() => {
+				statusEl.textContent = '';
+			}, 2500);
+		}
+	};
+
+	const syncCustomVisibility = (): void => {
+		const isCustom = presetEl?.value === 'custom';
+		customRowEl?.classList.toggle('hidden', !isCustom);
+		hintEl?.classList.toggle('hidden', !isCustom);
+	};
+
+	presetEl?.addEventListener('change', syncCustomVisibility);
+
+	formEl?.addEventListener('submit', (event) => {
+		event.preventDefault();
+		const frequencyPreset = (presetEl?.value ?? 'daily') as CheckFrequencyPreset;
+		const customUnit = (customUnitEl?.value ?? 'minutes') as CheckFrequencyUnit;
+		const customValue = Number.parseInt(customValEl?.value ?? '', 10);
+		const cashCushion = Number.parseFloat(cushionEl?.value ?? '');
+
+		if (frequencyPreset === 'custom') {
+			if (!Number.isInteger(customValue) || customValue < 1) {
+				setSettingsStatus('Enter a valid custom interval.', true);
+				return;
+			}
+			if (customUnit === 'seconds' && customValue < MIN_CHECK_INTERVAL_SECONDS) {
+				setSettingsStatus(`Minimum custom interval is ${MIN_CHECK_INTERVAL_SECONDS} seconds.`, true);
+				return;
+			}
+		}
+
+		if (!Number.isFinite(cashCushion) || cashCushion < 0) {
+			setSettingsStatus('Cash cushion must be $0 or greater.', true);
+			return;
+		}
+
+		void saveAutoInvestSettings({
+			frequencyPreset,
+			customValue: Number.isInteger(customValue) && customValue >= 1 ? customValue : 30,
+			customUnit,
+			cashCushion
+		})
+			.then((saved) => {
+				populateSettingsForm(saved);
+				setSettingsStatus('Settings saved.');
+			})
+			.catch((error: unknown) => {
+				setSettingsStatus(error instanceof Error ? error.message : 'Failed to save settings.', true);
+			});
+	});
+
+	void loadSettingsTab();
+}
 
 async function getSavedTab(): Promise<TabId> {
 	try {
 		const result = await chrome.storage.local.get(ACTIVE_TAB_STORAGE_KEY);
-		return result[ACTIVE_TAB_STORAGE_KEY] === 'box' ? 'box' : 'vbil';
+		const saved = result[ACTIVE_TAB_STORAGE_KEY];
+		if (saved === 'box' || saved === 'settings') return saved;
+		return 'vbil';
 	} catch {
 		return 'vbil';
 	}
@@ -1309,12 +1419,18 @@ function activateTab(tab: TabId, persist = true): void {
 	if (tab === 'box' && !isBoxTabLoaded) {
 		isBoxTabLoaded = true;
 		void loadBoxTab();
+	} else if (tab === 'settings') {
+		void loadSettingsTab();
 	}
 }
 
 async function refreshActiveTab(refreshBtn: HTMLButtonElement): Promise<void> {
 	if (activeTab === 'vbil') {
 		await loadBalances();
+		return;
+	}
+	if (activeTab === 'settings') {
+		await loadSettingsTab();
 		return;
 	}
 	refreshBtn.disabled = true;
@@ -1335,9 +1451,11 @@ document.addEventListener('DOMContentLoaded', () => {
 		initDragAndDrop(listEl);
 	}
 	initBoxTab();
+	initSettingsTab();
 	document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
 		btn.addEventListener('click', () => {
-			activateTab(btn.dataset.tab === 'box' ? 'box' : 'vbil');
+			const tab = btn.dataset.tab;
+			activateTab(tab === 'box' || tab === 'settings' ? tab : 'vbil');
 		});
 	});
 	activateTab('vbil', false);
@@ -1356,6 +1474,15 @@ document.addEventListener('DOMContentLoaded', () => {
 	});
 
 	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area === 'sync' && changes[AUTO_INVEST_SETTINGS_STORAGE_KEY]) {
+			const nextSettings = normalizeAutoInvestSettings(changes[AUTO_INVEST_SETTINGS_STORAGE_KEY].newValue);
+			populateSettingsForm(nextSettings);
+			if (lastViewData && lastViewData.cashCushion !== nextSettings.cashCushion) {
+				lastViewData.cashCushion = nextSettings.cashCushion;
+				renderAccounts(lastViewData);
+			}
+		}
+
 		if (!lastViewData) return;
 		let changed = false;
 

@@ -227,3 +227,13 @@ export interface TwTransactionsResponse {
 export interface AccountDividends {
 	byYear: Record<number, number>;
 }
+
+export type CheckFrequencyPreset = 'daily' | 'weekly' | 'custom';
+export type CheckFrequencyUnit = 'seconds' | 'minutes' | 'days';
+
+export interface AutoInvestSettings {
+	frequencyPreset: CheckFrequencyPreset;
+	customValue: number;
+	customUnit: CheckFrequencyUnit;
+	cashCushion: number;
+}

@@ -15,6 +15,7 @@
 	<nav class="tab-bar" role="tablist">
 		<button class="tab-btn" type="button" role="tab" data-tab="vbil">Cash Allocations</button>
 		<button class="tab-btn" type="button" role="tab" data-tab="box">SPX Box</button>
+		<button class="tab-btn" type="button" role="tab" data-tab="settings">Settings</button>
 	</nav>
 
 	<main id="content" class="content">
@@ -29,7 +30,14 @@
 			<div id="box-form" class="box-card hidden">
 				<div class="box-market-row">
 					<span>SPX <strong id="box-spot" class="box-market-value">--</strong></span>
-					<span><span id="box-benchmark-label">Cash ETF</span> yield <strong id="box-benchmark" class="box-market-value">--</strong></span>
+					<span>
+						<select id="box-benchmark-ticker" class="ticker-select" title="Benchmark cash ETF">
+							<option value="BIL">BIL</option>
+							<option value="VBIL" selected>VBIL</option>
+							<option value="SGOV">SGOV</option>
+						</select>
+						yield <strong id="box-benchmark" class="box-market-value">--</strong>
+					</span>
 				</div>
 
 				<div class="order-inputs">
@@ -113,6 +121,46 @@
 					</ul>
 				</details>
 			</div>
+		</section>
+
+		<section id="tab-settings" class="tab-panel hidden" role="tabpanel">
+			<form id="settings-form" class="box-card settings-card">
+				<div class="order-inputs">
+					<label class="order-field">Auto-Invest Check Frequency
+						<select id="settings-freq-preset" class="order-select">
+							<option value="daily">Once a day</option>
+							<option value="weekly">Once a week</option>
+							<option value="custom">Custom</option>
+						</select>
+					</label>
+				</div>
+
+				<div id="settings-custom-freq-row" class="order-inputs hidden">
+					<label class="order-field">Every
+						<input id="settings-custom-value" class="order-input" type="number" min="1" step="1" value="30" />
+					</label>
+					<label class="order-field">Unit
+						<select id="settings-custom-unit" class="order-select">
+							<option value="seconds">Seconds</option>
+							<option value="minutes">Minutes</option>
+							<option value="days">Days</option>
+						</select>
+					</label>
+				</div>
+				<div id="settings-freq-hint" class="settings-hint">Minimum custom interval is 5 seconds.</div>
+
+				<div class="order-inputs">
+					<label class="order-field">Cash Cushion ($)
+						<input id="settings-cash-cushion" class="order-input" type="number" min="0" step="50" value="500" />
+					</label>
+				</div>
+				<div class="settings-hint">Minimum excess cash kept uninvested per account (default $500).</div>
+
+				<div class="order-actions">
+					<button id="settings-save" class="order-btn order-btn-confirm" type="submit">Save Settings</button>
+				</div>
+				<div id="settings-status" class="settings-status"></div>
+			</form>
 		</section>
 	</main>
 

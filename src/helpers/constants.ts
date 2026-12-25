@@ -23,11 +23,15 @@ export const NON_BLOCKING_ORDER_WARNING_CODES = new Set(['tif.next_valid_session
 export const NOTIFIED_ACCOUNTS_STORAGE_KEY = 'notifiedAccounts';
 export const AUTO_INVEST_ACCOUNTS_STORAGE_KEY = 'autoInvestAccounts';
 export const ACCOUNT_TICKER_STORAGE_KEY = 'twAccountTickers';
+export const AUTO_INVEST_SETTINGS_STORAGE_KEY = 'twAutoInvestSettings';
+export const MIN_CHECK_INTERVAL_SECONDS = 5;
+export const CHROME_ALARM_MIN_INTERVAL_MS = 30_000;
 export const AUTO_ORDER_TAG = { source: 'tw-cash-ext-auto', automated: true } as const;
 export const MANUAL_ORDER_TAG = { source: 'tw-cash-ext-manual', automated: false } as const;
 export const BOX_ORDER_TAG = { source: 'tw-cash-ext-box', automated: false } as const;
 
 export const ACTIVE_TAB_STORAGE_KEY = 'twActiveTab';
+export const BOX_BENCHMARK_TICKER_STORAGE_KEY = 'twBoxBenchmarkTicker';
 
 export const BOX_UNDERLYING = 'SPX';
 export const BOX_PREFERRED_ROOT = 'SPX';

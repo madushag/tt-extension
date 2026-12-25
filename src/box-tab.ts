@@ -1,4 +1,6 @@
 import {
+	AUTO_INVEST_TICKER,
+	BOX_BENCHMARK_TICKER_STORAGE_KEY,
 	BOX_CONTRACT_MULTIPLIER,
 	BOX_DEFAULT_TARGET_FACE,
 	BOX_MIN_DTE,
@@ -39,6 +41,7 @@ import type {
 	BoxPricing,
 	OptionQuote,
 	SpxExpiration,
+	TickerQuotes,
 	TwMultiLegOrderRequest,
 	TwTimeInForce
 } from './types/tw.js';
@@ -48,7 +51,7 @@ interface BoxElements {
 	form: HTMLElement;
 	spot: HTMLElement;
 	benchmark: HTMLElement;
-	benchmarkLabel: HTMLElement;
+	benchmarkTicker: HTMLSelectElement;
 	account: HTMLSelectElement;
 	direction: HTMLSelectElement;
 	target: HTMLInputElement;
@@ -87,12 +90,33 @@ const state = {
 	expirations: [] as SpxExpiration[],
 	spot: null as number | null,
 	quotes: new Map<string, OptionQuote>(),
+	tickerQuotes: {} as TickerQuotes,
 	pricing: { mid: null, natural: null } as BoxPricing
 };
 
 let els: BoxElements | null = null;
 let dryRunTimer: number | undefined;
 let targetTimer: number | undefined;
+
+function renderBenchmarkYield(): void {
+	if (!els) return;
+	const ticker = els.benchmarkTicker.value || AUTO_INVEST_TICKER;
+	const y = state.tickerQuotes[ticker]?.dividendYield ?? null;
+	els.benchmark.textContent = formatPercent(y);
+}
+
+async function loadSavedBenchmarkTicker(): Promise<void> {
+	if (!els) return;
+	try {
+		const result = await chrome.storage.sync.get(BOX_BENCHMARK_TICKER_STORAGE_KEY);
+		const saved = result[BOX_BENCHMARK_TICKER_STORAGE_KEY];
+		if (typeof saved === 'string' && (HOLDING_TICKERS as readonly string[]).includes(saved)) {
+			els.benchmarkTicker.value = saved;
+		}
+	} catch {
+		// Ignore storage errors
+	}
+}
 
 function queryElements(): BoxElements | null {
 	const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -101,7 +125,7 @@ function queryElements(): BoxElements | null {
 		form: byId('box-form'),
 		spot: byId('box-spot'),
 		benchmark: byId('box-benchmark'),
-		benchmarkLabel: byId('box-benchmark-label'),
+		benchmarkTicker: byId('box-benchmark-ticker'),
 		account: byId('box-account'),
 		direction: byId('box-direction'),
 		target: byId('box-target'),
@@ -494,20 +518,11 @@ export async function loadBoxTab(): Promise<void> {
 		state.accounts = accounts;
 		state.expirations = expirations;
 		state.spot = spot;
-
-		let bestTicker: string | null = null;
-		let bestYield: number | null = null;
-		for (const ticker of HOLDING_TICKERS) {
-			const y = tickerQuotes[ticker]?.dividendYield ?? null;
-			if (y !== null && (bestYield === null || y > bestYield)) {
-				bestYield = y;
-				bestTicker = ticker;
-			}
-		}
+		state.tickerQuotes = tickerQuotes;
 
 		els.spot.textContent = spot === null ? '--' : spot.toFixed(2);
-		els.benchmarkLabel.textContent = bestTicker ?? 'Cash ETF';
-		els.benchmark.textContent = formatPercent(bestYield);
+		await loadSavedBenchmarkTicker();
+		renderBenchmarkYield();
 
 		if (accounts.length === 0) {
 			setBoxStatus('No open accounts found.');
@@ -611,6 +626,13 @@ export function initBoxTab(): void {
 		setPrice(state.pricing.natural);
 		renderSummary();
 		scheduleDryRun();
+	});
+	ui.benchmarkTicker.addEventListener('change', () => {
+		const ticker = ui.benchmarkTicker.value;
+		renderBenchmarkYield();
+		void chrome.storage.sync.set({ [BOX_BENCHMARK_TICKER_STORAGE_KEY]: ticker }).catch(() => {
+			// Ignore storage errors
+		});
 	});
 	ui.submit.addEventListener('click', () => {
 		void submitOrder();
