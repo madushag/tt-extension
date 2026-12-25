@@ -75,6 +75,12 @@ Configure background check behavior and Auto-Invest defaults in the **Settings**
 
 ---
 
+## Privacy
+
+This extension collects **no analytics, telemetry, or personal data**. It communicates only with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session, and stores preferences locally via Chrome storage.
+
+---
+
 ## Local Development
 
 ```bash
