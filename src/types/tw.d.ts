@@ -147,6 +147,7 @@ export interface AutoTradeProposal {
 	symbol: string;
 	quantity: number;
 	reason: string;
+	blocked?: boolean;
 }
 
 export interface DailyTradeRecord {

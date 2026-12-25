@@ -4,6 +4,8 @@ export const MSG_TW_API_GET = 'TW_API_GET';
 export const MSG_TW_API_POST = 'TW_API_POST';
 export const MSG_TW_API_DELETE = 'TW_API_DELETE';
 export const MSG_AUTO_TRADE_EXECUTED = 'AUTO_TRADE_EXECUTED';
+export const MSG_MODULE_SHOWN = 'IPM_MODULE_SHOWN';
+export const TW_SITE_ORIGIN = 'https://my.tastytrade.com';
 export const ACCOUNT_ORDER_STORAGE_KEY = 'twAccountOrder';
 
 export const TARGET_TICKERS = ['VBIL', 'SGOV', 'BIL'] as const;

@@ -1,10 +1,10 @@
 import {
-	AUTO_INVEST_TICKER,
 	BOX_CONTRACT_MULTIPLIER,
 	BOX_DEFAULT_TARGET_FACE,
 	BOX_MIN_DTE,
 	BOX_ORDER_TAG,
-	BOX_PREFERRED_ROOT
+	BOX_PREFERRED_ROOT,
+	HOLDING_TICKERS
 } from './helpers/constants.js';
 import {
 	buildBoxOrder,
@@ -48,6 +48,7 @@ interface BoxElements {
 	form: HTMLElement;
 	spot: HTMLElement;
 	benchmark: HTMLElement;
+	benchmarkLabel: HTMLElement;
 	account: HTMLSelectElement;
 	direction: HTMLSelectElement;
 	target: HTMLInputElement;
@@ -100,6 +101,7 @@ function queryElements(): BoxElements | null {
 		form: byId('box-form'),
 		spot: byId('box-spot'),
 		benchmark: byId('box-benchmark'),
+		benchmarkLabel: byId('box-benchmark-label'),
 		account: byId('box-account'),
 		direction: byId('box-direction'),
 		target: byId('box-target'),
@@ -487,14 +489,25 @@ export async function loadBoxTab(): Promise<void> {
 			fetchAllAccountExcessCash(twGet),
 			fetchSpxExpirations(twGet),
 			fetchSpxSpot(twGet),
-			fetchTickerQuotes(twGet, [AUTO_INVEST_TICKER])
+			fetchTickerQuotes(twGet, HOLDING_TICKERS)
 		]);
 		state.accounts = accounts;
 		state.expirations = expirations;
 		state.spot = spot;
 
+		let bestTicker: string | null = null;
+		let bestYield: number | null = null;
+		for (const ticker of HOLDING_TICKERS) {
+			const y = tickerQuotes[ticker]?.dividendYield ?? null;
+			if (y !== null && (bestYield === null || y > bestYield)) {
+				bestYield = y;
+				bestTicker = ticker;
+			}
+		}
+
 		els.spot.textContent = spot === null ? '--' : spot.toFixed(2);
-		els.benchmark.textContent = formatPercent(tickerQuotes[AUTO_INVEST_TICKER]?.dividendYield ?? null);
+		els.benchmarkLabel.textContent = bestTicker ?? 'Cash ETF';
+		els.benchmark.textContent = formatPercent(bestYield);
 
 		if (accounts.length === 0) {
 			setBoxStatus('No open accounts found.');

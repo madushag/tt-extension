@@ -164,18 +164,19 @@ export function createTabTwPost(tabId: number): TwPost {
 
 export function computeAutoTradeProposal(
 	account: AccountExcessCash,
-	tickerPrice: number,
-	symbol: string = AUTO_INVEST_TICKER
+	quotes: TickerQuotes,
+	selectedTicker: string = AUTO_INVEST_TICKER,
+	holdings: SymbolPosition[] = []
 ): AutoTradeProposal | null {
-	if (!Number.isFinite(tickerPrice) || tickerPrice <= 0) return null;
-
 	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
+		const price = quotes[selectedTicker]?.price;
+		if (!price || !Number.isFinite(price) || price <= 0) return null;
 		const investable = account.excessCashBalance - AUTO_INVEST_CUSHION;
-		const quantity = Math.floor(investable / tickerPrice);
+		const quantity = Math.floor(investable / price);
 		if (quantity <= 0) return null;
 		return {
 			action: 'Buy to Open',
-			symbol,
+			symbol: selectedTicker,
 			quantity,
 			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${AUTO_INVEST_CUSHION} cushion)`
 		};
@@ -183,13 +184,38 @@ export function computeAutoTradeProposal(
 
 	if (account.excessCashBalance < 0) {
 		const needed = AUTO_INVEST_CUSHION - account.excessCashBalance;
-		const quantity = Math.ceil(needed / tickerPrice);
-		if (quantity <= 0) return null;
+		const candidates = holdings
+			.map((pos) => ({ pos, price: quotes[pos.symbol]?.price ?? pos.closePrice ?? 0 }))
+			.filter(({ pos, price }) => price > 0 && pos.quantity > 0);
+
+		// Only a single ticker that fully covers the deficit is eligible for an automatic sell.
+		const pick = candidates
+			.filter(({ pos, price }) => pos.quantity * price >= needed)
+			.sort((a, b) => {
+				if (a.pos.symbol === selectedTicker) return -1;
+				if (b.pos.symbol === selectedTicker) return 1;
+				return b.pos.quantity * b.price - a.pos.quantity * a.price;
+			})[0];
+
+		if (!pick) {
+			return {
+				action: 'Sell to Close',
+				symbol: '',
+				quantity: 0,
+				blocked: true,
+				reason:
+					candidates.length === 0
+						? `Excess negative ($${needed.toFixed(2)} needed) — no cash ETF holdings to sell`
+						: `Excess negative ($${needed.toFixed(2)} needed) — requires selling multiple tickers, review manually`
+			};
+		}
+
+		const quantity = Math.min(pick.pos.quantity, Math.ceil(needed / pick.price));
 		return {
 			action: 'Sell to Close',
-			symbol,
+			symbol: pick.pos.symbol,
 			quantity,
-			reason: `Excess negative — sell to restore $${AUTO_INVEST_CUSHION} cushion`
+			reason: `Excess negative — sell ${pick.pos.symbol} to restore $${AUTO_INVEST_CUSHION} cushion`
 		};
 	}
 

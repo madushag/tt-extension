@@ -10,7 +10,9 @@ import {
 	HOLDING_TICKERS,
 	MANUAL_ORDER_TAG,
 	MSG_AUTO_TRADE_EXECUTED,
-	TARGET_TICKERS
+	MSG_MODULE_SHOWN,
+	TARGET_TICKERS,
+	TW_SITE_ORIGIN
 } from './helpers/constants.js';
 import {
 	cancelOrder,
@@ -47,9 +49,34 @@ import type {
 type AutoInvestMap = Record<string, boolean>;
 type AccountTickerMap = Record<string, string>;
 
+interface CashViewData {
+	accounts: AccountExcessCash[];
+	quotes: TickerQuotes;
+	autoInvestMap: AutoInvestMap;
+	accountTickerMap: AccountTickerMap;
+	liveOrders: LiveOrderItem[];
+	dailyTrades: DailyTradeRecord[];
+	holdingsByAccount: Map<string, SymbolPosition[]>;
+	dividendsByAccount: Map<string, AccountDividends>;
+	tabId: number;
+	updatedAt: number;
+}
+
 const cardRefreshers = new Map<string, () => void>();
 const dividendRowUpdaters = new Map<string, (year: number) => void>();
 let selectedDividendYear = new Date().getFullYear();
+let savedAccountOrder: string[] = [];
+let lastViewData: CashViewData | null = null;
+
+function isSameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+	const normalize = (rec: Record<string, unknown>): string =>
+		JSON.stringify(
+			Object.entries(rec)
+				.filter(([, v]) => Boolean(v))
+				.sort(([x], [y]) => x.localeCompare(y))
+		);
+	return normalize(a) === normalize(b);
+}
 
 async function getAccountTickers(): Promise<AccountTickerMap> {
 	const result = await chrome.storage.sync.get(ACCOUNT_TICKER_STORAGE_KEY);
@@ -100,25 +127,26 @@ function createMetricRow(label: string, value: number, isHighlight = false, isWa
 }
 
 function getSavedAccountOrder(): string[] {
+	return savedAccountOrder;
+}
+
+async function loadSavedAccountOrder(): Promise<void> {
 	try {
-		const raw = localStorage.getItem(ACCOUNT_ORDER_STORAGE_KEY);
-		if (!raw) return [];
-		const parsed = JSON.parse(raw);
-		return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+		const result = await chrome.storage.local.get(ACCOUNT_ORDER_STORAGE_KEY);
+		const stored = result[ACCOUNT_ORDER_STORAGE_KEY];
+		savedAccountOrder = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
 	} catch {
-		return [];
+		savedAccountOrder = [];
 	}
 }
 
 function saveAccountOrder(listEl: HTMLElement): void {
-	const order = Array.from(listEl.querySelectorAll<HTMLElement>('.account-card'))
+	savedAccountOrder = Array.from(listEl.querySelectorAll<HTMLElement>('.account-card'))
 		.map((card) => card.dataset.accountNumber)
 		.filter((id): id is string => Boolean(id));
-	try {
-		localStorage.setItem(ACCOUNT_ORDER_STORAGE_KEY, JSON.stringify(order));
-	} catch {
+	void chrome.storage.local.set({ [ACCOUNT_ORDER_STORAGE_KEY]: savedAccountOrder }).catch(() => {
 		// Ignore storage errors
-	}
+	});
 }
 
 function sortAccountsBySavedOrder(accounts: AccountExcessCash[]): AccountExcessCash[] {
@@ -690,6 +718,23 @@ function renderAccountCard(
 					tabId
 				);
 				card.replaceWith(updatedCard);
+
+				if (lastViewData) {
+					const data = lastViewData;
+					data.accounts = data.accounts.map((a) => (a.accountNumber === updated.accountNumber ? updated : a));
+					data.liveOrders = [
+						...data.liveOrders.filter((o) => o.accountNumber !== updated.accountNumber),
+						...latestLiveOrders
+					];
+					data.dailyTrades = [
+						...data.dailyTrades.filter((t) => t.accountNumber !== updated.accountNumber),
+						...latestFilledTrades
+					];
+					data.holdingsByAccount.set(updated.accountNumber, latestHoldings.get(updated.accountNumber) ?? []);
+					const updatedDividends = latestDividends.get(updated.accountNumber);
+					if (updatedDividends) data.dividendsByAccount.set(updated.accountNumber, updatedDividends);
+					renderSummaryCard(data.accounts, data.quotes, data.holdingsByAccount, data.dividendsByAccount);
+				}
 			} catch {
 				// Keep existing card if single-account refresh fails
 			}
@@ -768,9 +813,7 @@ function renderAccountCard(
 	const renderAutoProposal = (enabled: boolean): void => {
 		proposalContainer.innerHTML = '';
 		if (!enabled) return;
-		const tickerQuote = quotes[selectedTicker];
-		if (!tickerQuote) return;
-		const proposal = computeAutoTradeProposal(account, tickerQuote.price, selectedTicker);
+		const proposal = computeAutoTradeProposal(account, quotes, selectedTicker, holdings ?? []);
 		if (!proposal) return;
 
 		const banner = document.createElement('div');
@@ -782,19 +825,22 @@ function renderAccountCard(
 		const info = document.createElement('span');
 		info.className = 'auto-proposal-text';
 		info.textContent = proposal.reason;
-
-		const reviewBtn = document.createElement('button');
-		reviewBtn.type = 'button';
-		reviewBtn.className = 'buy-btn';
-		const verb = proposal.action === 'Buy to Open' ? 'Buy' : 'Sell';
-		reviewBtn.textContent = `Review ${verb} ${proposal.quantity}`;
-		reviewBtn.addEventListener('click', (event) => {
-			event.stopPropagation();
-			openOrderPanel(proposal.symbol, proposal.action, proposal.quantity, tickerQuote);
-		});
-
 		banner.appendChild(info);
-		banner.appendChild(reviewBtn);
+
+		const proposalQuote = quotes[proposal.symbol];
+		if (!proposal.blocked && proposalQuote) {
+			const reviewBtn = document.createElement('button');
+			reviewBtn.type = 'button';
+			reviewBtn.className = 'buy-btn';
+			const verb = proposal.action === 'Buy to Open' ? 'Buy' : 'Sell';
+			reviewBtn.textContent = `Review ${verb} ${proposal.quantity} ${proposal.symbol}`;
+			reviewBtn.addEventListener('click', (event) => {
+				event.stopPropagation();
+				openOrderPanel(proposal.symbol, proposal.action, proposal.quantity, proposalQuote);
+			});
+			banner.appendChild(reviewBtn);
+		}
+
 		proposalContainer.appendChild(banner);
 	};
 
@@ -1126,18 +1172,19 @@ function renderSummaryCard(
 	summaryEl.classList.remove('hidden');
 }
 
-function renderAccounts(
-	accounts: AccountExcessCash[],
-	quotes: TickerQuotes,
-	autoInvestMap: AutoInvestMap,
-	accountTickerMap: AccountTickerMap,
-	liveOrders: LiveOrderItem[],
-	dailyTrades: DailyTradeRecord[],
-	holdingsByAccount: Map<string, SymbolPosition[]>,
-	dividendsByAccount: Map<string, AccountDividends>,
-	tabId: number,
-	updatedAt: number
-): void {
+function renderAccounts(data: CashViewData): void {
+	const {
+		accounts,
+		quotes,
+		autoInvestMap,
+		accountTickerMap,
+		liveOrders,
+		dailyTrades,
+		holdingsByAccount,
+		dividendsByAccount,
+		tabId,
+		updatedAt
+	} = data;
 	const statusEl = document.getElementById('status');
 	const listEl = document.getElementById('accounts-list');
 	const updatedEl = document.getElementById('updated-at');
@@ -1195,7 +1242,8 @@ async function loadBalances(): Promise<void> {
 			fetchAllAccountExcessCash(twGet),
 			fetchTickerQuotes(twGet, HOLDING_TICKERS),
 			getAutoInvestAccounts(),
-			getAccountTickers()
+			getAccountTickers(),
+			loadSavedAccountOrder()
 		]);
 		const [liveOrders, filledTrades, holdingsByAccount, dividendsByAccount] = await Promise.all([
 			fetchAllLiveOrders(twGet, accounts),
@@ -1203,18 +1251,19 @@ async function loadBalances(): Promise<void> {
 			fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS),
 			fetchAccountDividends(twGet, accounts, HOLDING_TICKERS)
 		]);
-		renderAccounts(
+		lastViewData = {
 			accounts,
 			quotes,
 			autoInvestMap,
 			accountTickerMap,
 			liveOrders,
-			filledTrades,
+			dailyTrades: filledTrades,
 			holdingsByAccount,
 			dividendsByAccount,
 			tabId,
-			Date.now()
-		);
+			updatedAt: Date.now()
+		};
+		renderAccounts(lastViewData);
 	} catch (error) {
 		if (updatedEl) updatedEl.textContent = '';
 		if (error instanceof TwAuthError) {
@@ -1234,15 +1283,16 @@ type TabId = 'vbil' | 'box';
 let activeTab: TabId = 'vbil';
 let isBoxTabLoaded = false;
 
-function getSavedTab(): TabId {
+async function getSavedTab(): Promise<TabId> {
 	try {
-		return localStorage.getItem(ACTIVE_TAB_STORAGE_KEY) === 'box' ? 'box' : 'vbil';
+		const result = await chrome.storage.local.get(ACTIVE_TAB_STORAGE_KEY);
+		return result[ACTIVE_TAB_STORAGE_KEY] === 'box' ? 'box' : 'vbil';
 	} catch {
 		return 'vbil';
 	}
 }
 
-function activateTab(tab: TabId): void {
+function activateTab(tab: TabId, persist = true): void {
 	activeTab = tab;
 	document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
 		btn.classList.toggle('tab-btn-active', btn.dataset.tab === tab);
@@ -1250,10 +1300,10 @@ function activateTab(tab: TabId): void {
 	document.querySelectorAll<HTMLElement>('.tab-panel').forEach((panel) => {
 		panel.classList.toggle('hidden', panel.id !== `tab-${tab}`);
 	});
-	try {
-		localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
-	} catch {
-		// Ignore storage errors
+	if (persist) {
+		void chrome.storage.local.set({ [ACTIVE_TAB_STORAGE_KEY]: tab }).catch(() => {
+			// Ignore storage errors
+		});
 	}
 
 	if (tab === 'box' && !isBoxTabLoaded) {
@@ -1290,11 +1340,56 @@ document.addEventListener('DOMContentLoaded', () => {
 			activateTab(btn.dataset.tab === 'box' ? 'box' : 'vbil');
 		});
 	});
-	activateTab(getSavedTab());
+	activateTab('vbil', false);
+	void getSavedTab().then((tab) => {
+		if (tab !== activeTab) activateTab(tab, false);
+	});
 
 	const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
 	refreshBtn?.addEventListener('click', () => {
 		void refreshActiveTab(refreshBtn);
+	});
+
+	window.addEventListener('message', (event) => {
+		if (event.origin !== TW_SITE_ORIGIN || event.data?.type !== MSG_MODULE_SHOWN) return;
+		if (refreshBtn && !refreshBtn.disabled) void refreshActiveTab(refreshBtn);
+	});
+
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (!lastViewData) return;
+		let changed = false;
+
+		if (area === 'sync') {
+			const autoChange = changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY];
+			if (autoChange) {
+				const next = (autoChange.newValue as AutoInvestMap | undefined) ?? {};
+				if (!isSameRecord(next, lastViewData.autoInvestMap)) {
+					lastViewData.autoInvestMap = { ...next };
+					changed = true;
+				}
+			}
+			const tickerChange = changes[ACCOUNT_TICKER_STORAGE_KEY];
+			if (tickerChange) {
+				const next = (tickerChange.newValue as AccountTickerMap | undefined) ?? {};
+				if (!isSameRecord(next, lastViewData.accountTickerMap)) {
+					lastViewData.accountTickerMap = { ...next };
+					changed = true;
+				}
+			}
+		}
+
+		if (area === 'local') {
+			const orderChange = changes[ACCOUNT_ORDER_STORAGE_KEY];
+			if (orderChange) {
+				const next = Array.isArray(orderChange.newValue) ? (orderChange.newValue as string[]) : [];
+				if (JSON.stringify(next) !== JSON.stringify(savedAccountOrder)) {
+					savedAccountOrder = next;
+					changed = true;
+				}
+			}
+		}
+
+		if (changed) renderAccounts(lastViewData);
 	});
 	chrome.runtime.onMessage.addListener((message) => {
 		if (message?.type === MSG_AUTO_TRADE_EXECUTED) {

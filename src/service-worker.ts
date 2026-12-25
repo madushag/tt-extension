@@ -19,12 +19,13 @@ import {
 	dryRunEquityOrder,
 	fetchAllAccountExcessCash,
 	fetchAllLiveOrders,
+	fetchSymbolPositions,
 	fetchTickerQuotes,
 	findTastytradeTabId,
 	hasBlockingWarnings,
 	submitEquityOrder
 } from './helpers/tw-api.js';
-import type { AccountExcessCash, AutoTradeProposal, LiveOrderItem, TickerQuote } from './types/tw.js';
+import type { AccountExcessCash, AutoTradeProposal, LiveOrderItem, SymbolPosition, TickerQuote } from './types/tw.js';
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
 	style: 'currency',
@@ -53,12 +54,12 @@ async function getAccountTickers(): Promise<Record<string, string>> {
 	return (result[ACCOUNT_TICKER_STORAGE_KEY] as Record<string, string> | undefined) ?? {};
 }
 
-function notifyExcessCash(account: AccountExcessCash): void {
+function notifyExcessCash(account: AccountExcessCash, ticker: string): void {
 	chrome.notifications.create(`excess-cash-${account.accountNumber}`, {
 		type: 'basic',
 		iconUrl: 'icons/icon_128x128.png',
 		title: `${account.accountName}: ${currencyFormatter.format(account.excessCashBalance)} idle`,
-		message: `Put this excess cash to work in ${AUTO_INVEST_TICKER}.`
+		message: `Put this excess cash to work in ${ticker}.`
 	});
 }
 
@@ -162,6 +163,7 @@ async function checkExcessCash(): Promise<void> {
 		let accounts: AccountExcessCash[];
 		let quotes: Record<string, TickerQuote | null>;
 		let liveOrders: LiveOrderItem[];
+		let holdingsByAccount: Map<string, SymbolPosition[]>;
 		try {
 			const [fetchedAccounts, fetchedQuotes] = await Promise.all([
 				fetchAllAccountExcessCash(twGet),
@@ -169,7 +171,10 @@ async function checkExcessCash(): Promise<void> {
 			]);
 			accounts = fetchedAccounts;
 			quotes = fetchedQuotes;
-			liveOrders = await fetchAllLiveOrders(twGet, accounts);
+			[liveOrders, holdingsByAccount] = await Promise.all([
+				fetchAllLiveOrders(twGet, accounts),
+				fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS)
+			]);
 		} catch {
 			return;
 		}
@@ -183,14 +188,25 @@ async function checkExcessCash(): Promise<void> {
 
 		for (const account of accounts) {
 			const key = account.accountNumber;
+			const blockedKey = `blocked-${key}`;
 			const isAutoInvest = Boolean(autoInvest[key]);
 			const ticker = accountTickers[key] || AUTO_INVEST_TICKER;
-			const tickerQuote = quotes[ticker] ?? null;
 
-			if (isAutoInvest && tickerQuote !== null) {
-				const proposal = computeAutoTradeProposal(account, tickerQuote.price, ticker);
-				if (proposal && !hasMatchingPendingOrder(liveOrders, key, proposal)) {
-					await executeAutoTrade(tabId, account, proposal, tickerQuote);
+			if (isAutoInvest) {
+				const proposal = computeAutoTradeProposal(account, quotes, ticker, holdingsByAccount.get(key) ?? []);
+				if (proposal?.blocked) {
+					const lastWarnedAt = notified[blockedKey];
+					if (typeof lastWarnedAt !== 'number' || now - lastWarnedAt >= NOTIFY_REPEAT_INTERVAL_MS) {
+						notifyAutoTradeResult(`${account.accountName}: auto-trade needs review`, proposal.reason);
+						notified[blockedKey] = now;
+					}
+					continue;
+				}
+				delete notified[blockedKey];
+
+				const proposalQuote = proposal ? quotes[proposal.symbol] ?? null : null;
+				if (proposal && proposalQuote && !hasMatchingPendingOrder(liveOrders, key, proposal)) {
+					await executeAutoTrade(tabId, account, proposal, proposalQuote);
 				}
 				continue;
 			}
@@ -198,7 +214,7 @@ async function checkExcessCash(): Promise<void> {
 			if (account.excessCashBalance >= EXCESS_CASH_NOTIFY_THRESHOLD) {
 				const lastNotifiedAt = notified[key];
 				if (typeof lastNotifiedAt !== 'number' || now - lastNotifiedAt >= NOTIFY_REPEAT_INTERVAL_MS) {
-					notifyExcessCash(account);
+					notifyExcessCash(account, ticker);
 					notified[key] = now;
 				}
 			} else {

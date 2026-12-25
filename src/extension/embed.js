@@ -3,6 +3,7 @@
 	const MODULE_LABEL = 'Cash';
 	const MODULE_ELEMENT_ID = 'IPM:cash:link';
 	const MODULE_URL = chrome.runtime.getURL('popup.html?mode=embedded');
+	const MSG_MODULE_SHOWN = 'IPM_MODULE_SHOWN';
 
 	const NAV_SELECTOR = 'nav.side-nav';
 	const NAV_LINK_SELECTOR = 'a.side-nav-link';
@@ -117,11 +118,18 @@
 		const pane = getCenterPane();
 		if (!pane) return;
 
+		const wasOpen = isOpen;
+		const hadFrame = Boolean(pane.querySelector(`:scope > .${FRAME_CLASS}`));
 		isOpen = true;
-		ensureFrame(pane);
+		const frame = ensureFrame(pane);
 		pane.classList.add(OPEN_CLASS);
 		setNativeLinksActive(false);
 		getModuleLink()?.classList.add(ACTIVE_CLASS);
+
+		// Ask the already-loaded module to refresh its data when reopened.
+		if (hadFrame && !wasOpen) {
+			frame.contentWindow?.postMessage({ type: MSG_MODULE_SHOWN }, '*');
+		}
 	}
 
 	function closeModule() {
