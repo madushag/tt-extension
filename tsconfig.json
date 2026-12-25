@@ -1,0 +1,21 @@
+{
+	"compilerOptions": {
+		"target": "ES2020",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"strict": false,
+		"esModuleInterop": true,
+		"skipLibCheck": true,
+		"declaration": false,
+		"outDir": "./dist",
+		"rootDir": "./src",
+		"types": ["chrome"]
+	},
+	"include": ["./src/**/*"],
+	"exclude": [
+		"node_modules",
+		"dist",
+		"src/extension",
+		"**/*.d.ts"
+	]
+}

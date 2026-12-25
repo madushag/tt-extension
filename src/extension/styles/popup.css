@@ -1,0 +1,142 @@
+* {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+}
+
+body {
+	width: 340px;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-size: 13px;
+	color: #1f2937;
+	background-color: #f9fafb;
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 14px;
+	background-color: #ffffff;
+	border-bottom: 1px solid #e5e7eb;
+}
+
+.title {
+	font-size: 14px;
+	font-weight: 600;
+	color: #111827;
+}
+
+.refresh-btn {
+	padding: 4px 10px;
+	font-size: 12px;
+	font-weight: 500;
+	color: #1d4ed8;
+	background-color: #eff6ff;
+	border: 1px solid #bfdbfe;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.refresh-btn:hover:not(:disabled) {
+	background-color: #dbeafe;
+}
+
+.refresh-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.content {
+	padding: 12px 14px;
+}
+
+.status {
+	padding: 16px 12px;
+	text-align: center;
+	color: #4b5563;
+	background-color: #ffffff;
+	border: 1px solid #e5e7eb;
+	border-radius: 6px;
+}
+
+.status.status-error {
+	color: #991b1b;
+	background-color: #fef2f2;
+	border-color: #fecaca;
+}
+
+.hidden {
+	display: none;
+}
+
+.accounts-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.account-card {
+	background-color: #ffffff;
+	border: 1px solid #e5e7eb;
+	border-radius: 6px;
+	padding: 10px 12px;
+}
+
+.account-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	margin-bottom: 8px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid #f3f4f6;
+}
+
+.account-name {
+	font-weight: 600;
+	color: #111827;
+}
+
+.account-number {
+	font-size: 11px;
+	color: #6b7280;
+}
+
+.metric-row {
+	display: flex;
+	justify-content: space-between;
+	padding: 3px 0;
+	color: #4b5563;
+}
+
+.metric-value {
+	font-variant-numeric: tabular-nums;
+	color: #111827;
+}
+
+.metric-row-highlight {
+	margin-top: 6px;
+	padding-top: 8px;
+	border-top: 1px solid #e5e7eb;
+	font-weight: 600;
+	color: #111827;
+}
+
+.metric-row-highlight .metric-value {
+	color: #047857;
+	font-size: 14px;
+}
+
+.metric-row-highlight.metric-warning .metric-value {
+	color: #b45309;
+}
+
+.footer {
+	padding: 6px 14px 10px;
+	text-align: right;
+}
+
+.updated-at {
+	font-size: 11px;
+	color: #6b7280;
+}
