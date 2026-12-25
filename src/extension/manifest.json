@@ -3,6 +3,15 @@
 	"name": "TW Excess Cash Balance",
 	"version": "0.1.0",
 	"description": "Displays excess cash balance per tastytrade account after futures overnight and crypto margin requirements.",
+	"background": {
+		"service_worker": "service-worker.js",
+		"type": "module"
+	},
+	"permissions": [
+		"alarms",
+		"notifications",
+		"storage"
+	],
 	"content_scripts": [
 		{
 			"matches": [

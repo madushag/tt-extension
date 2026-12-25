@@ -1,8 +1,9 @@
-import { ACCOUNT_ORDER_STORAGE_KEY, TARGET_TICKERS, TW_SITE_URL_PATTERNS } from './helpers/constants.js';
+import { ACCOUNT_ORDER_STORAGE_KEY, TARGET_TICKERS } from './helpers/constants.js';
 import {
 	createTabTwGet,
 	fetchAllAccountExcessCash,
 	fetchTickerPrices,
+	findTastytradeTabId,
 	TwAuthError
 } from './helpers/tw-api.js';
 import type { AccountExcessCash, TickerPrices } from './types/tw.js';
@@ -232,13 +233,6 @@ function renderAccounts(
 	}
 
 	updatedEl.textContent = `Updated ${new Date(updatedAt).toLocaleTimeString()}`;
-}
-
-async function findTastytradeTabId(): Promise<number | null> {
-	const tabs = await chrome.tabs.query({ url: TW_SITE_URL_PATTERNS });
-	if (tabs.length === 0) return null;
-	const activeTab = tabs.find((tab) => tab.active && tab.id !== undefined);
-	return (activeTab ?? tabs[0]).id ?? null;
 }
 
 function isMissingReceiverError(error: unknown): boolean {

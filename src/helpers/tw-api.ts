@@ -1,4 +1,4 @@
-import { MSG_TW_API_GET } from './constants.js';
+import { MSG_TW_API_GET, TW_SITE_URL_PATTERNS } from './constants.js';
 import type {
 	AccountExcessCash,
 	TickerPrices,
@@ -31,6 +31,13 @@ export class TwAuthError extends Error {
 }
 
 export type TwGet = <T>(path: string) => Promise<T>;
+
+export async function findTastytradeTabId(): Promise<number | null> {
+	const tabs = await chrome.tabs.query({ url: TW_SITE_URL_PATTERNS });
+	if (tabs.length === 0) return null;
+	const activeTab = tabs.find((tab) => tab.active && tab.id !== undefined);
+	return (activeTab ?? tabs[0]).id ?? null;
+}
 
 function parseAmount(value?: string): number {
 	const parsed = Number.parseFloat(value ?? '0');
