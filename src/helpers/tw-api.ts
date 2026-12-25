@@ -1,11 +1,27 @@
 import { MSG_TW_API_GET } from './constants.js';
 import type {
 	AccountExcessCash,
+	TickerPrices,
 	TwAccountSummary,
 	TwAccountsResponse,
 	TwApiGetResponse,
 	TwBalanceResponse
 } from '../types/tw.js';
+
+interface TwMarketDataItem {
+	symbol?: string;
+	mark?: string | number;
+	last?: string | number;
+	mid?: string | number;
+	ask?: string | number;
+	close?: string | number;
+}
+
+interface TwMarketDataResponse {
+	data?: {
+		items?: TwMarketDataItem[];
+	};
+}
 
 export class TwAuthError extends Error {
 	constructor(message = 'Unauthorized') {
@@ -14,7 +30,7 @@ export class TwAuthError extends Error {
 	}
 }
 
-type TwGet = <T>(path: string) => Promise<T>;
+export type TwGet = <T>(path: string) => Promise<T>;
 
 function parseAmount(value?: string): number {
 	const parsed = Number.parseFloat(value ?? '0');
@@ -77,4 +93,39 @@ async function fetchAccountBalance(account: TwAccountSummary, twGet: TwGet): Pro
 export async function fetchAllAccountExcessCash(twGet: TwGet): Promise<AccountExcessCash[]> {
 	const accounts = await fetchAccounts(twGet);
 	return Promise.all(accounts.map((account) => fetchAccountBalance(account, twGet)));
+}
+
+function parsePositivePrice(value?: string | number): number | null {
+	if (value === undefined || value === null) return null;
+	const parsed = typeof value === 'number' ? value : Number.parseFloat(value);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export async function fetchTickerPrices(
+	twGet: TwGet,
+	tickers: readonly string[]
+): Promise<TickerPrices> {
+	const prices: TickerPrices = Object.fromEntries(tickers.map((t) => [t, null]));
+	if (tickers.length === 0) return prices;
+
+	try {
+		const query = encodeURIComponent(tickers.join(','));
+		const payload = await twGet<TwMarketDataResponse>(`/market-data/by-type?equity=${query}`);
+		for (const item of payload.data?.items ?? []) {
+			if (!item.symbol) continue;
+			const price =
+				parsePositivePrice(item.mark) ??
+				parsePositivePrice(item.last) ??
+				parsePositivePrice(item.mid) ??
+				parsePositivePrice(item.ask) ??
+				parsePositivePrice(item.close);
+			if (price !== null) {
+				prices[item.symbol] = price;
+			}
+		}
+	} catch {
+		// Leave unavailable prices as null so balances still render
+	}
+
+	return prices;
 }

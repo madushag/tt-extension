@@ -39,3 +39,5 @@ export interface TwApiGetResponse {
 	body?: unknown;
 	error?: string;
 }
+
+export type TickerPrices = Record<string, number | null>;
