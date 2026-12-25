@@ -2,6 +2,7 @@
 	"manifest_version": 3,
 	"name": "Cash Manager for tastytrade (Unofficial)",
 	"version": "0.1.0",
+	"minimum_chrome_version": "120",
 	"description": "Unofficial, community-built tool to manage idle cash across tastytrade accounts. Not affiliated with or endorsed by tastytrade.",
 	"background": {
 		"service_worker": "service-worker.js",

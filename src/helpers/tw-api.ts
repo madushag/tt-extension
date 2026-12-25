@@ -2,27 +2,47 @@ import {
 	AUTO_INVEST_CUSHION,
 	AUTO_INVEST_TICKER,
 	AUTO_ORDER_TAG,
+	DEFAULT_MAX_ORDER_NOTIONAL,
+	DEFAULT_MAX_ORDER_QUANTITY,
 	EXCESS_CASH_NOTIFY_THRESHOLD,
+	HOLDING_TICKERS,
 	MANUAL_ORDER_TAG,
+	MAX_AUTO_SPREAD_RATIO,
 	MSG_TW_API_DELETE,
 	MSG_TW_API_GET,
 	MSG_TW_API_POST,
 	NON_BLOCKING_ORDER_WARNING_CODES,
+	QUOTE_MAX_AGE_MS,
 	TW_SITE_URL_PATTERNS
 } from './constants.js';
+import {
+	KNOWN_ORDER_STATUSES,
+	PENDING_ORDER_STATUSES,
+	POSITION_DIRECTIONS,
+	TwSchemaError,
+	parseBrokerAmount,
+	parseIsoTimestamp,
+	parsePositivePrice,
+	requireAccountNumber,
+	requireDataObject,
+	requireFiniteAmount,
+	requireItemsArray,
+	requireOrderId,
+	requireRecord,
+	validateDryRunResponse
+} from './tw-validate.js';
 import type {
 	AccountDividends,
 	AccountExcessCash,
 	AutoTradeProposal,
 	DailyTradeRecord,
 	LiveOrderItem,
+	LiveOrderLeg,
 	OrderTag,
 	SymbolPosition,
 	TickerQuotes,
 	TwAccountSummary,
-	TwAccountsResponse,
 	TwApiGetResponse,
-	TwBalanceResponse,
 	TwOrderAction,
 	TwOrderDryRunResponse,
 	TwOrderRequest,
@@ -40,38 +60,14 @@ interface TwMarketDataItem {
 	mid?: string | number;
 	ask?: string | number;
 	close?: string | number;
-}
-
-interface TwMarketDataResponse {
-	data?: {
-		items?: TwMarketDataItem[];
-	};
+	'updated-at'?: string;
+	'is-trading-halted'?: boolean;
 }
 
 interface TwMarketMetricItem {
 	symbol?: string;
 	'dividend-yield'?: string | number;
 	'annual-dividend-per-share'?: string | number;
-}
-
-interface TwMarketMetricsResponse {
-	data?: {
-		items?: TwMarketMetricItem[];
-	};
-}
-
-interface TwRawPosition {
-	symbol?: string;
-	quantity?: string | number;
-	'quantity-direction'?: string;
-	'close-price'?: string | number;
-	'average-open-price'?: string | number;
-}
-
-interface TwPositionsResponse {
-	data?: {
-		items?: TwRawPosition[];
-	};
 }
 
 export class TwAuthError extends Error {
@@ -81,12 +77,13 @@ export class TwAuthError extends Error {
 	}
 }
 
+export { TwSchemaError };
+
 export type TwGet = <T>(path: string) => Promise<T>;
 export type TwPost = <T>(path: string, body: unknown) => Promise<T>;
 export type TwDelete = <T>(path: string) => Promise<T>;
 
 export async function findTastytradeTabId(): Promise<number | null> {
-	// When embedded as an iframe in the tastytrade page, use the hosting tab.
 	if (typeof chrome.tabs.getCurrent === 'function') {
 		try {
 			const currentTab = await chrome.tabs.getCurrent();
@@ -100,11 +97,6 @@ export async function findTastytradeTabId(): Promise<number | null> {
 	if (tabs.length === 0) return null;
 	const activeTab = tabs.find((tab) => tab.active && tab.id !== undefined);
 	return (activeTab ?? tabs[0]).id ?? null;
-}
-
-function parseAmount(value?: string): number {
-	const parsed = Number.parseFloat(value ?? '0');
-	return Number.isFinite(parsed) ? parsed : 0;
 }
 
 export function createTabTwGet(tabId: number): TwGet {
@@ -162,34 +154,51 @@ export function createTabTwPost(tabId: number): TwPost {
 	};
 }
 
+function executionPriceFor(action: TwOrderAction, quote: { ask: number | null; bid: number | null } | null | undefined): number | null {
+	if (!quote) return null;
+	const price = action === 'Buy to Open' ? quote.ask : quote.bid;
+	return price !== null && Number.isFinite(price) && price > 0 ? price : null;
+}
+
 export function computeAutoTradeProposal(
 	account: AccountExcessCash,
 	quotes: TickerQuotes,
 	selectedTicker: string = AUTO_INVEST_TICKER,
 	holdings: SymbolPosition[] = [],
-	cashCushion: number = AUTO_INVEST_CUSHION
+	cashCushion: number = AUTO_INVEST_CUSHION,
+	maxOrderQuantity: number = DEFAULT_MAX_ORDER_QUANTITY,
+	maxOrderNotional: number = DEFAULT_MAX_ORDER_NOTIONAL
 ): AutoTradeProposal | null {
+	if (!account.balancesKnown || account.excessCashBalance === null) return null;
+
 	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
-		const price = quotes[selectedTicker]?.price;
-		if (!price || !Number.isFinite(price) || price <= 0) return null;
+		const quote = quotes[selectedTicker];
+		const limitPrice = executionPriceFor('Buy to Open', quote);
+		if (limitPrice === null) return null;
 		const investable = account.excessCashBalance - cashCushion;
-		const quantity = Math.floor(investable / price);
+		const byCash = Math.floor(investable / limitPrice);
+		const byNotional = Math.floor(maxOrderNotional / limitPrice);
+		const quantity = Math.min(byCash, byNotional, maxOrderQuantity);
 		if (quantity <= 0) return null;
 		return {
 			action: 'Buy to Open',
 			symbol: selectedTicker,
 			quantity,
-			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${cashCushion.toLocaleString()} cushion)`
+			limitPrice,
+			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${cashCushion.toLocaleString()} cushion; sized at ask)`
 		};
 	}
 
 	if (account.excessCashBalance < 0) {
 		const needed = cashCushion - account.excessCashBalance;
 		const candidates = holdings
-			.map((pos) => ({ pos, price: quotes[pos.symbol]?.price ?? pos.closePrice ?? 0 }))
+			.map((pos) => {
+				const quote = quotes[pos.symbol];
+				const price = executionPriceFor('Sell to Close', quote) ?? pos.closePrice ?? 0;
+				return { pos, price };
+			})
 			.filter(({ pos, price }) => price > 0 && pos.quantity > 0);
 
-		// Only a single ticker that fully covers the deficit is eligible for an automatic sell.
 		const pick = candidates
 			.filter(({ pos, price }) => pos.quantity * price >= needed)
 			.sort((a, b) => {
@@ -211,16 +220,33 @@ export function computeAutoTradeProposal(
 			};
 		}
 
-		const quantity = Math.min(pick.pos.quantity, Math.ceil(needed / pick.price));
+		const quantity = Math.min(
+			pick.pos.quantity,
+			Math.ceil(needed / pick.price),
+			maxOrderQuantity,
+			Math.max(1, Math.floor(maxOrderNotional / pick.price))
+		);
 		return {
 			action: 'Sell to Close',
 			symbol: pick.pos.symbol,
 			quantity,
-			reason: `Excess negative — sell ${pick.pos.symbol} to restore $${cashCushion.toLocaleString()} cushion`
+			limitPrice: pick.price,
+			reason: `Excess negative — sell ${pick.pos.symbol} at bid to restore $${cashCushion.toLocaleString()} cushion`
 		};
 	}
 
 	return null;
+}
+
+export function projectedCashAfterOrder(
+	excessCash: number,
+	action: TwOrderAction,
+	quantity: number,
+	limitPrice: number,
+	fees: number
+): number {
+	const notional = quantity * limitPrice;
+	return action === 'Buy to Open' ? excessCash - notional - fees : excessCash + notional - fees;
 }
 
 export function createTabTwDelete(tabId: number): TwDelete {
@@ -258,7 +284,8 @@ export function isUsMarketHours(now = new Date()): boolean {
 	const weekday = parts.find((p) => p.type === 'weekday')?.value;
 	if (!weekday || weekday === 'Sat' || weekday === 'Sun') return false;
 
-	const hour = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10);
+	const hourRaw = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10);
+	const hour = hourRaw === 24 ? 0 : hourRaw;
 	const minute = Number.parseInt(parts.find((p) => p.type === 'minute')?.value ?? '0', 10);
 	const minutesSinceMidnight = hour * 60 + minute;
 	return minutesSinceMidnight >= 9 * 60 + 30 && minutesSinceMidnight < 16 * 60;
@@ -268,8 +295,20 @@ export function getTodayDateKey(now = new Date()): string {
 	return now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 }
 
+export function quoteIsFresh(updatedAt: number | null, now = Date.now()): boolean {
+	if (updatedAt === null) return true;
+	return now - updatedAt <= QUOTE_MAX_AGE_MS && updatedAt - now <= 60_000;
+}
+
+export function quoteSpreadAcceptable(bid: number | null, ask: number | null): boolean {
+	if (bid === null || ask === null || !(ask >= bid) || bid <= 0) return false;
+	const mid = (bid + ask) / 2;
+	return (ask - bid) / mid <= MAX_AUTO_SPREAD_RATIO;
+}
+
 interface TwRawOrder {
 	id?: string | number;
+	'account-number'?: string;
 	'order-type'?: string;
 	'time-in-force'?: string;
 	price?: string;
@@ -288,13 +327,37 @@ interface TwRawOrder {
 	}>;
 }
 
-interface TwLiveOrdersResponse {
-	data?: {
-		items?: TwRawOrder[];
-	};
+function parseOrderLegs(raw: TwRawOrder, { strict }: { strict: boolean }): LiveOrderLeg[] {
+	if (!Array.isArray(raw.legs) || raw.legs.length === 0) {
+		if (strict) throw new TwSchemaError('Live order legs are missing');
+		return [];
+	}
+	const legs: LiveOrderLeg[] = [];
+	for (const leg of raw.legs) {
+		if (!leg?.symbol || typeof leg.symbol !== 'string') {
+			if (strict) throw new TwSchemaError('Live order leg symbol is missing');
+			continue;
+		}
+		const parsedQty = parseBrokerAmount(leg.quantity);
+		if (parsedQty.kind !== 'value') {
+			if (strict) throw new TwSchemaError('Live order leg quantity is invalid');
+			continue;
+		}
+		legs.push({
+			symbol: leg.symbol,
+			action: typeof leg.action === 'string' && leg.action ? leg.action : 'Order',
+			quantity: parsedQty.value
+		});
+	}
+	if (strict && legs.length !== raw.legs.length) {
+		throw new TwSchemaError('Live order contains a malformed leg');
+	}
+	return legs;
 }
 
-const PENDING_STATUSES = new Set(['Received', 'Routed', 'In Flight', 'Live', 'Contingent']);
+function orderTouchesCashEtf(legs: LiveOrderLeg[]): boolean {
+	return legs.some((leg) => (HOLDING_TICKERS as readonly string[]).includes(leg.symbol));
+}
 
 export async function fetchTodayFilledOrders(
 	twGet: TwGet,
@@ -305,21 +368,23 @@ export async function fetchTodayFilledOrders(
 	const perAccount = await Promise.all(
 		accounts.map(async (account) => {
 			try {
-				const payload = await twGet<TwLiveOrdersResponse>(
+				const payload = await twGet<unknown>(
 					`/accounts/${encodeURIComponent(account.accountNumber)}/orders?start-date=${encodeURIComponent(today)}&status[]=Filled`
 				);
+				const rawItems = requireItemsArray(payload, 'Filled orders');
 				const items: DailyTradeRecord[] = [];
-				for (const raw of payload.data?.items ?? []) {
-					if (!raw.id || raw.status !== 'Filled') continue;
+				for (const rawUnknown of rawItems) {
+					const raw = rawUnknown as TwRawOrder;
+					if (raw.status !== 'Filled') continue;
 					const source = raw.source;
 					if (source !== AUTO_ORDER_TAG.source && source !== MANUAL_ORDER_TAG.source) continue;
-					const id = String(raw.id);
-					const leg = raw.legs?.[0];
-					if (!leg?.symbol) continue;
-					const qty = typeof leg.quantity === 'number' ? leg.quantity : Number.parseFloat(leg.quantity ?? '0');
-					const fill = leg.fills?.[0];
-					const priceStr = fill?.['fill-price'] ?? raw.price ?? '0';
-					const price = Number.parseFloat(priceStr);
+					const id = requireOrderId(raw.id);
+					const legs = parseOrderLegs(raw, { strict: false });
+					const leg = legs[0];
+					if (!leg) continue;
+					const fill = raw.legs?.[0]?.fills?.[0];
+					const priceParsed = parseBrokerAmount(fill?.['fill-price'] ?? raw.price);
+					const price = priceParsed.kind === 'value' ? priceParsed.value : 0;
 					const timeStr = fill?.['filled-at'] ?? raw['updated-at'] ?? raw['received-at'];
 					const placedAt = timeStr ? Date.parse(timeStr) : Date.now();
 					items.push({
@@ -328,7 +393,7 @@ export async function fetchTodayFilledOrders(
 						accountName: account.accountName,
 						symbol: leg.symbol,
 						action: (leg.action as TwOrderAction) || 'Buy to Open',
-						quantity: Number.isFinite(qty) ? qty : 0,
+						quantity: Number.isFinite(leg.quantity) ? leg.quantity : 0,
 						price: Number.isFinite(price) ? price : 0,
 						orderType: (raw['order-type'] as TwOrderType) || 'Limit',
 						timeInForce: (raw['time-in-force'] as TwTimeInForce) || 'Day',
@@ -354,32 +419,49 @@ export async function fetchAllLiveOrders(
 	const perAccount = await Promise.all(
 		accounts.map(async (account) => {
 			try {
-				const payload = await twGet<TwLiveOrdersResponse>(
+				const payload = await twGet<unknown>(
 					`/accounts/${encodeURIComponent(account.accountNumber)}/orders/live`
 				);
+				const rawItems = requireItemsArray(payload, 'Live orders');
 				const items: LiveOrderItem[] = [];
-				for (const raw of payload.data?.items ?? []) {
-					if (!raw.id || !raw.status || !PENDING_STATUSES.has(raw.status)) continue;
-					const leg = raw.legs?.[0];
-					if (!leg?.symbol) continue;
-					const qty = typeof leg.quantity === 'number' ? leg.quantity : Number.parseFloat(leg.quantity ?? '0');
+				for (const rawUnknown of rawItems) {
+					const raw = requireRecord(rawUnknown, 'Live order') as TwRawOrder;
+					const status = typeof raw.status === 'string' ? raw.status : '';
+					const statusKnown = Boolean(status) && KNOWN_ORDER_STATUSES.has(status);
+					if (statusKnown && !PENDING_ORDER_STATUSES.has(status)) continue;
+					if (!statusKnown && !strict) {
+						// Keep unknown-status orders visible in the UI so they are not treated as absent.
+					} else if (!statusKnown && strict) {
+						throw new TwSchemaError(`Live order status is unknown: ${status || 'missing'}`);
+					}
+
+					const id = requireOrderId(raw.id);
+					const legs = parseOrderLegs(raw, { strict });
+					if (legs.length === 0) {
+						if (strict) throw new TwSchemaError('Live order has no usable legs');
+						continue;
+					}
+					const displayLeg = legs.find((leg) => (HOLDING_TICKERS as readonly string[]).includes(leg.symbol)) ?? legs[0];
 					items.push({
-						id: String(raw.id),
+						id,
 						accountNumber: account.accountNumber,
 						accountName: account.accountName,
-						symbol: leg.symbol,
-						action: leg.action || 'Order',
-						quantity: Number.isFinite(qty) ? qty : 0,
+						symbol: displayLeg.symbol,
+						action: displayLeg.action,
+						quantity: displayLeg.quantity,
 						price: raw.price,
 						orderType: raw['order-type'] || 'Limit',
 						timeInForce: raw['time-in-force'] || 'Day',
-						status: raw.status,
-						source: raw.source
+						status: status || 'Unknown',
+						source: raw.source,
+						legs,
+						statusKnown,
+						supportedCancel: legs.length === 1 && orderTouchesCashEtf(legs) && statusKnown
 					});
 				}
 				return items;
 			} catch (error) {
-				if (strict) throw error;
+				if (strict || error instanceof TwSchemaError) throw error;
 				return [];
 			}
 		})
@@ -396,9 +478,18 @@ export async function cancelOrder(
 }
 
 export function hasBlockingWarnings(result: TwOrderDryRunResponse): boolean {
-	return (result.data?.warnings ?? []).some(
-		(w) => !w.code || !NON_BLOCKING_ORDER_WARNING_CODES.has(w.code)
-	);
+	const warnings = result.data?.warnings;
+	if (warnings === undefined) return false;
+	if (!Array.isArray(warnings)) return true;
+	return warnings.some((w) => !w.code || !NON_BLOCKING_ORDER_WARNING_CODES.has(w.code));
+}
+
+export function assertValidDryRun(
+	result: unknown,
+	expected?: { accountNumber?: string; symbol?: string; quantity?: number; action?: string }
+): TwOrderDryRunResponse {
+	validateDryRunResponse(result, expected);
+	return result as TwOrderDryRunResponse;
 }
 
 export function buildEquityOrder(
@@ -445,10 +536,11 @@ export async function dryRunEquityOrder(
 	tag?: OrderTag
 ): Promise<TwOrderDryRunResponse> {
 	const order = buildEquityOrder(symbol, quantity, action, orderType, timeInForce, price, tag);
-	return twPost<TwOrderDryRunResponse>(
+	const result = await twPost<unknown>(
 		`/accounts/${encodeURIComponent(accountNumber)}/orders/dry-run`,
 		order
 	);
+	return assertValidDryRun(result, { accountNumber, symbol, quantity, action });
 }
 
 export async function submitEquityOrder(
@@ -470,22 +562,44 @@ export async function submitEquityOrder(
 }
 
 async function fetchAccounts(twGet: TwGet): Promise<TwAccountSummary[]> {
-	const payload = await twGet<TwAccountsResponse>('/customers/me/accounts');
-	const items = payload.data?.items ?? [];
-	return items
-		.map((item) => item.account)
-		.filter((acct): acct is TwAccountSummary => Boolean(acct && acct['account-number'] && !acct['is-closed']));
+	const payload = await twGet<unknown>('/customers/me/accounts');
+	const items = requireItemsArray(payload, 'Accounts');
+	const accounts: TwAccountSummary[] = [];
+	for (const itemUnknown of items) {
+		const item = requireRecord(itemUnknown, 'Account item');
+		const acct = requireRecord(item.account, 'Account');
+		const accountNumber = requireAccountNumber(acct['account-number']);
+		if (acct['is-closed'] === true) continue;
+		accounts.push({
+			'account-number': accountNumber,
+			nickname: typeof acct.nickname === 'string' ? acct.nickname : undefined,
+			'account-type-name': typeof acct['account-type-name'] === 'string' ? acct['account-type-name'] : undefined,
+			'is-closed': false
+		});
+	}
+	return accounts;
+}
+
+function parseRequiredBalanceField(data: Record<string, unknown>, field: string): number | null {
+	const parsed = parseBrokerAmount(data[field]);
+	if (parsed.kind === 'value') return parsed.value;
+	return null;
 }
 
 async function fetchAccountBalance(account: TwAccountSummary, twGet: TwGet): Promise<AccountExcessCash> {
 	const accountNumber = account['account-number'];
-	const payload = await twGet<TwBalanceResponse>(`/accounts/${encodeURIComponent(accountNumber)}/balances`);
+	const payload = await twGet<unknown>(`/accounts/${encodeURIComponent(accountNumber)}/balances`);
+	const data = requireDataObject(payload, 'Balances');
+	if (data['account-number'] !== undefined) {
+		const reported = requireAccountNumber(data['account-number'], 'Balance account number');
+		if (reported !== accountNumber) throw new TwSchemaError('Balance account number does not match the requested account');
+	}
 
-	const data = payload.data;
-	const cashBalance = parseAmount(data?.['cash-balance']);
-	const futuresOvernightMargin = parseAmount(data?.['futures-overnight-margin-requirement']);
-	const cryptoMargin = parseAmount(data?.['cryptocurrency-margin-requirement']);
-	const excessCashBalance = cashBalance - futuresOvernightMargin - cryptoMargin;
+	const cashBalance = parseRequiredBalanceField(data, 'cash-balance');
+	const futuresOvernightMargin = parseRequiredBalanceField(data, 'futures-overnight-margin-requirement');
+	const cryptoMargin = parseRequiredBalanceField(data, 'cryptocurrency-margin-requirement');
+	const balancesKnown = cashBalance !== null && futuresOvernightMargin !== null && cryptoMargin !== null;
+	const excessCashBalance = balancesKnown ? cashBalance - futuresOvernightMargin - cryptoMargin : null;
 
 	const accountName = account.nickname || account['account-type-name'] || accountNumber;
 
@@ -495,7 +609,8 @@ async function fetchAccountBalance(account: TwAccountSummary, twGet: TwGet): Pro
 		cashBalance,
 		futuresOvernightMargin,
 		cryptoMargin,
-		excessCashBalance
+		excessCashBalance,
+		balancesKnown
 	};
 }
 
@@ -518,36 +633,50 @@ export async function fetchAllAccountExcessCash(twGet: TwGet): Promise<AccountEx
 export async function fetchSymbolPositions(
 	twGet: TwGet,
 	accounts: AccountExcessCash[],
-	symbols: readonly string[]
+	symbols: readonly string[],
+	{ strict = false }: { strict?: boolean } = {}
 ): Promise<Map<string, SymbolPosition[]>> {
 	const symbolSet = new Set(symbols);
 	const entries = await Promise.all(
 		accounts.map(async (account): Promise<[string, SymbolPosition[]] | null> => {
 			try {
-				const payload = await twGet<TwPositionsResponse>(
+				const payload = await twGet<unknown>(
 					`/accounts/${encodeURIComponent(account.accountNumber)}/positions`
 				);
+				const rawItems = requireItemsArray(payload, 'Positions');
 				const bySymbol = new Map<string, SymbolPosition>();
-				for (const item of payload.data?.items ?? []) {
-					if (!item.symbol || !symbolSet.has(item.symbol)) continue;
-					const rawQty =
-						typeof item.quantity === 'number'
-							? item.quantity
-							: Number.parseFloat(item.quantity ?? '0');
-					if (!Number.isFinite(rawQty) || rawQty === 0) continue;
-					const sign = item['quantity-direction'] === 'Short' ? -1 : 1;
-					const signedQty = sign * Math.abs(rawQty);
+				for (const itemUnknown of rawItems) {
+					const item = requireRecord(itemUnknown, 'Position');
+					const symbol = typeof item.symbol === 'string' ? item.symbol : '';
+					if (!symbol) {
+						if (strict) throw new TwSchemaError('Position symbol is missing');
+						continue;
+					}
+					const rawQty = parseBrokerAmount(item.quantity);
+					if (rawQty.kind !== 'value') {
+						if (strict) throw new TwSchemaError('Position quantity is missing or invalid');
+						continue;
+					}
+					const direction = typeof item['quantity-direction'] === 'string' ? item['quantity-direction'] : '';
+					if (!POSITION_DIRECTIONS.has(direction)) {
+						if (strict) throw new TwSchemaError('Position quantity-direction is missing or unknown');
+						continue;
+					}
+					if (!symbolSet.has(symbol)) continue;
+					if (rawQty.value === 0 || direction === 'Zero') continue;
+					const sign = direction === 'Short' ? -1 : 1;
+					const signedQty = sign * Math.abs(rawQty.value);
 					const closePrice =
 						parsePositivePrice(item['close-price']) ??
 						parsePositivePrice(item['average-open-price']);
-					const existing = bySymbol.get(item.symbol);
+					const existing = bySymbol.get(symbol);
 					if (existing) {
 						existing.quantity += signedQty;
 						existing.closePrice = closePrice ?? existing.closePrice;
 					} else {
-						bySymbol.set(item.symbol, {
+						bySymbol.set(symbol, {
 							accountNumber: account.accountNumber,
-							symbol: item.symbol,
+							symbol,
 							quantity: signedQty,
 							closePrice
 						});
@@ -557,7 +686,8 @@ export async function fetchSymbolPositions(
 					.map((sym) => bySymbol.get(sym))
 					.filter((pos): pos is SymbolPosition => Boolean(pos && pos.quantity > 0));
 				return [account.accountNumber, ordered];
-			} catch {
+			} catch (error) {
+				if (strict || error instanceof TwSchemaError) throw error;
 				return null;
 			}
 		})
@@ -570,15 +700,10 @@ export async function fetchSymbolPositions(
 	return map;
 }
 
-function parsePositivePrice(value?: string | number): number | null {
-	if (value === undefined || value === null) return null;
-	const parsed = typeof value === 'number' ? value : Number.parseFloat(value);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 export async function fetchTickerQuotes(
 	twGet: TwGet,
-	tickers: readonly string[]
+	tickers: readonly string[],
+	{ strict = false }: { strict?: boolean } = {}
 ): Promise<TickerQuotes> {
 	const quotes: TickerQuotes = Object.fromEntries(tickers.map((t) => [t, null]));
 	if (tickers.length === 0) return quotes;
@@ -586,18 +711,25 @@ export async function fetchTickerQuotes(
 	try {
 		const query = encodeURIComponent(tickers.join(','));
 		const [marketPayload, metricsPayload] = await Promise.all([
-			twGet<TwMarketDataResponse>(`/market-data/by-type?equity=${query}`),
-			twGet<TwMarketMetricsResponse>(`/market-metrics?symbols=${query}`).catch(() => null)
+			twGet<unknown>(`/market-data/by-type?equity=${query}`),
+			twGet<unknown>(`/market-metrics?symbols=${query}`).catch(() => null)
 		]);
 
+		const marketItems = requireItemsArray(marketPayload, 'Market data');
 		const metricsBySymbol = new Map<string, TwMarketMetricItem>();
-		for (const metric of metricsPayload?.data?.items ?? []) {
-			if (metric.symbol) {
-				metricsBySymbol.set(metric.symbol, metric);
+		if (metricsPayload) {
+			try {
+				for (const metricUnknown of requireItemsArray(metricsPayload, 'Market metrics')) {
+					const metric = metricUnknown as TwMarketMetricItem;
+					if (metric.symbol) metricsBySymbol.set(metric.symbol, metric);
+				}
+			} catch {
+				if (strict) throw new TwSchemaError('Market metrics response is malformed');
 			}
 		}
 
-		for (const item of marketPayload.data?.items ?? []) {
+		for (const itemUnknown of marketItems) {
+			const item = itemUnknown as TwMarketDataItem;
 			if (!item.symbol) continue;
 			const bid = parsePositivePrice(item.bid);
 			const ask = parsePositivePrice(item.ask);
@@ -613,11 +745,19 @@ export async function fetchTickerQuotes(
 				const rawYield = parsePositivePrice(metric?.['dividend-yield']);
 				const annualDiv = parsePositivePrice(metric?.['annual-dividend-per-share']);
 				const dividendYield = rawYield ?? (annualDiv ? annualDiv / price : null);
-				quotes[item.symbol] = { price, bid, mid, ask, dividendYield };
+				quotes[item.symbol] = {
+					price,
+					bid,
+					mid,
+					ask,
+					dividendYield,
+					updatedAt: parseIsoTimestamp(item['updated-at']),
+					tradingHalted: item['is-trading-halted'] === true
+				};
 			}
 		}
-	} catch {
-		// Leave unavailable quotes as null so balances still render
+	} catch (error) {
+		if (strict) throw error;
 	}
 
 	return quotes;
@@ -642,16 +782,17 @@ export async function fetchAccountDividends(
 					const payload = await twGet<TwTransactionsResponse>(
 						`/accounts/${encodeURIComponent(account.accountNumber)}/transactions?type=Money%20Movement&sub-type=Dividend&per-page=250&page-offset=${page}`
 					);
-					for (const item of payload.data?.items ?? []) {
+					const items = Array.isArray(payload.data?.items) ? payload.data.items : [];
+					for (const item of items) {
 						const sym = item.symbol?.toUpperCase();
 						if (!sym || !symbolSet.has(sym)) continue;
 
 						const rawVal = item['net-value'] ?? item.value;
-						const mag = typeof rawVal === 'number' ? rawVal : Number.parseFloat(rawVal ?? '0');
-						if (!Number.isFinite(mag) || mag === 0) continue;
+						const parsed = parseBrokerAmount(rawVal);
+						if (parsed.kind !== 'value' || parsed.value === 0) continue;
 
 						const effect = (item['net-value-effect'] ?? item['value-effect'] ?? 'Credit').toLowerCase();
-						const signed = effect === 'debit' ? -Math.abs(mag) : Math.abs(mag);
+						const signed = effect === 'debit' ? -Math.abs(parsed.value) : Math.abs(parsed.value);
 
 						const dateStr = item['transaction-date'] ?? item['executed-at'] ?? '';
 						const yr = Number.parseInt(dateStr.slice(0, 4), 10);
@@ -676,4 +817,8 @@ export async function fetchAccountDividends(
 		if (entry) result.set(entry[0], entry[1]);
 	}
 	return result;
+}
+
+export function dryRunFees(result: TwOrderDryRunResponse): number {
+	return requireFiniteAmount(result.data?.['fee-calculation']?.['total-fees'], 'Dry-run total-fees');
 }

@@ -7,7 +7,7 @@ import {
 	BOX_UNDERLYING,
 	BOX_WIDTH_CANDIDATES
 } from './constants.js';
-import type { TwGet, TwPost } from './tw-api.js';
+import { assertValidDryRun, type TwGet, type TwPost } from './tw-api.js';
 import type {
 	BoxDirection,
 	BoxLegs,
@@ -67,10 +67,13 @@ function toNumber(value?: string | number | null): number | null {
 
 export async function fetchSpxExpirations(twGet: TwGet): Promise<SpxExpiration[]> {
 	const payload = await twGet<TwNestedChainResponse>(`/option-chains/${BOX_UNDERLYING}/nested`);
+	if (!Array.isArray(payload.data?.items)) {
+		throw new Error('SPX option chain items are missing');
+	}
 	const expirations: SpxExpiration[] = [];
 
 	// SPX returns multiple chains (SPX AM monthlies, SPXW PM weeklies), so every item is read
-	for (const chain of payload.data?.items ?? []) {
+	for (const chain of payload.data.items) {
 		const root = chain['root-symbol'] ?? BOX_UNDERLYING;
 		for (const exp of chain.expirations ?? []) {
 			const date = exp['expiration-date'];
@@ -101,7 +104,8 @@ export async function fetchSpxExpirations(twGet: TwGet): Promise<SpxExpiration[]
 
 export async function fetchSpxSpot(twGet: TwGet): Promise<number | null> {
 	const payload = await twGet<TwQuoteResponse>(`/market-data/by-type?index=${BOX_UNDERLYING}`);
-	const item = payload.data?.items?.[0];
+	if (!Array.isArray(payload.data?.items)) return null;
+	const item = payload.data.items[0];
 	if (!item) return null;
 	const bid = toNumber(item.bid);
 	const ask = toNumber(item.ask);
@@ -120,7 +124,10 @@ export async function fetchOptionQuotes(twGet: TwGet, symbols: string[]): Promis
 	const payload = await twGet<TwQuoteResponse>(
 		`/market-data/by-type?equity-option=${encodeURIComponent(symbols.join(','))}`
 	);
-	for (const item of payload.data?.items ?? []) {
+	if (!Array.isArray(payload.data?.items)) {
+		throw new Error('Option quote items are missing');
+	}
+	for (const item of payload.data.items) {
 		if (!item.symbol) continue;
 		const bid = toNumber(item.bid);
 		const ask = toNumber(item.ask);
@@ -289,7 +296,8 @@ export async function dryRunBoxOrder(
 	accountNumber: string,
 	order: TwMultiLegOrderRequest
 ): Promise<TwOrderDryRunResponse> {
-	return twPost<TwOrderDryRunResponse>(`/accounts/${encodeURIComponent(accountNumber)}/orders/dry-run`, order);
+	const result = await twPost<unknown>(`/accounts/${encodeURIComponent(accountNumber)}/orders/dry-run`, order);
+	return assertValidDryRun(result, { accountNumber });
 }
 
 export async function submitBoxOrder(

@@ -2,6 +2,9 @@
   "name": "tw-cash-extension",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "devDependencies": {
     "@types/chrome": "^0.0.300",
     "rimraf": "^6.0.1",

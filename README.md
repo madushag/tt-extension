@@ -18,12 +18,12 @@ The extension uses your existing logged-in `my.tastytrade.com` session—no sepa
 
 Monitor idle cash and manage short-term Treasury ETF allocations (`VBIL`, `SGOV`, `BIL`) across all of your tastytrade accounts in one view:
 
-- **Excess Cash & Account Summary** — displays available excess cash per account (cash after margin requirements) along with a combined summary across accounts.
+- **Excess Cash & Account Summary** — displays an **estimate** of excess cash: cash balance minus reported futures overnight and cryptocurrency margin requirements. This is not all-margin availability or withdrawable cash. Missing or invalid broker values are shown as **Unknown**.
 - **Cash ETF Holdings & Yield Estimates** — tracks your existing positions in `VBIL`, `SGOV`, and `BIL`, showing current dividend yields, estimated monthly interest, and dividend tracking.
 - **Per-Account Target Ticker** — choose a preferred target cash ETF (`VBIL`, `SGOV`, or `BIL`) independently for each account.
 - **Drag-and-Drop Account Ordering** — reorder your accounts in the list; the order is saved on this device only.
-- **Quick Order Entry & Dry-Run Preview** — calculate share quantities from available excess cash, preview the order via tastytrade's dry-run endpoint (buying power effect, estimated fees, and warnings), and submit or cancel live orders directly from the panel.
-- **Idle Cash Notifications** — for accounts without Auto-Invest enabled, the background service worker checks balances periodically and sends a Chrome notification when an account has **$1,000 or more** in idle excess cash (at most once every 24 hours per account).
+- **Quick Order Entry & Dry-Run Preview** — calculate share quantities from available excess cash, preview the order via tastytrade's dry-run endpoint (buying power effect, estimated fees, and warnings), and submit or cancel supported live orders from the panel. Previews are discarded if inputs change, and submit sends only the latest successful preview.
+- **Idle Cash Notifications** — for accounts without Auto-Invest enabled, the background service worker checks balances periodically and sends a Chrome notification when an account has **$1,000 or more** in idle excess cash (at most once every 24 hours per account). Notifications omit account names, balances, and order IDs.
 
 ---
 
@@ -38,20 +38,22 @@ Monitor idle cash and manage short-term Treasury ETF allocations (`VBIL`, `SGOV`
 > **Use this feature strictly at your own discretion and risk.** This extension is provided "as is" under the MIT License without warranty of any kind. You are solely responsible for monitoring your accounts, open orders, and positions, and for any financial gains or losses resulting from its use.
 
 **Enabling and stopping Auto-Invest:**
-- **Explicit consent** — checking **Auto-Invest** on an account opens a confirmation dialog describing the risks. Auto-Invest is only enabled after you tick the acknowledgement and click **Enable Auto-Invest**.
-- **This device only** — Auto-Invest toggles are stored locally and never synced to other Chrome profiles or devices. Each device requires its own consent.
-- **Kill switch** — whenever Auto-Invest is active on any account, a banner shows at the top of the panel with a **Stop all Auto-Invest** button that disables it on every account immediately. The background worker re-checks this right before each submission.
+- **Explicit consent** — checking **Auto-Invest** on an account opens a confirmation dialog describing the risks. Auto-Invest is only enabled after you tick the acknowledgement and click **Enable Auto-Invest**. Consent is recorded by the background worker.
+- **This device only** — Auto-Invest toggles are stored locally and never synced to other Chrome profiles or devices. Each device requires its own consent. Independently enabling Auto-Invest on two devices can still produce concurrent orders; the worker re-reads broker pending orders immediately before each write.
+- **Kill switch** — whenever Auto-Invest is active on any account, a banner shows at the top of the panel with a **Stop all Auto-Invest** button. Stop prevents **new** submissions. It does **not** cancel orders already dispatched to tastytrade.
 
 **How Auto-Invest works when enabled on an account:**
-- While a logged-in `my.tastytrade.com` tab is open, the background service worker checks account balances and positions on your configured schedule (configurable in the **Settings** tab; defaults to **Once a day**).
-- **Buying:** When excess cash exceeds the **$1,000** threshold, it keeps your configured **cash cushion** ($500 by default) uninvested and proposes a **Buy to Open** Day Limit order at the current ask for the account's configured target ticker (`VBIL` by default).
-- **Selling:** When excess cash is negative, it proposes a **Sell to Close** Day Limit order at the current bid from your held cash ETF shares to restore the configured cash cushion.
+- While a logged-in `my.tastytrade.com` tab is open, the background service worker checks account balances and positions on your configured schedule (configurable in the **Settings** tab; defaults to **Once a day**). Chrome alarms are best-effort and may fire later than requested.
+- Automatic orders run only during regular US market hours (weekdays 9:30–16:00 America/New_York).
+- **Buying:** When estimated excess cash exceeds the **$1,000** threshold, it keeps your configured **cash cushion** ($500 by default) uninvested and proposes a **Buy to Open** Day Limit order at the current ask, sized from that ask plus dry-run fees, subject to your quantity and notional caps.
+- **Selling:** When estimated excess cash is negative, it proposes a **Sell to Close** Day Limit order at the current bid from your held cash ETF shares to restore the configured cash cushion.
 
 **Safeguards:**
-- **Fails closed on incomplete data** — if live orders or positions cannot be retrieved for an account, or a live bid/ask quote is unavailable, no order is placed for that check.
-- **Duplicate-order protection** — no order is placed while the account has any pending order for a cash ETF (`VBIL`, `SGOV`, `BIL`) or any pending order previously placed by Auto-Invest.
-- **Per-account cooldown** — each account is locked for **15 minutes** before an auto-order is submitted. The lock is kept even if submission fails or times out, so an uncertain submission is never retried immediately.
-- **Dry-run check** — a tastytrade dry-run runs before every submission. If it returns blocking warnings, the order is not submitted and you receive a notification to review manually.
+- **Fails closed on incomplete data** — missing or malformed balances, positions, live orders, quotes, or dry-run payloads block automated writes.
+- **Duplicate-order protection** — no order is placed while the account has any pending order whose legs include a cash ETF (`VBIL`, `SGOV`, `BIL`), an unknown live-order status, or any pending order previously placed by Auto-Invest.
+- **Per-account cooldown** — each account is locked for **15 minutes** before an auto-order is submitted. A cooldown is a minimum delay, not proof of idempotency.
+- **Unconfirmed submissions** — if the broker does not return a confirmed order ID and status, the result is recorded as unknown and further orders for that account stay blocked until broker data or you mark the item reconciled.
+- **Dry-run check** — a tastytrade dry-run must return a structurally valid preview with buying-power and fee data. Blocking warnings or an unverifiable preview prevent submission.
 
 ---
 
@@ -65,7 +67,7 @@ Build and submit 4-leg SPX box spread orders to **borrow** (sell a box) or **len
 - **Auto-Select Best Strikes** — automatically picks round strikes (prioritizing multiples of 500) bracketing SPX spot to match your target notional while minimizing leg count and fees, or lets you pick Lower Strike, Upper Strike, and Quantity manually.
 - **Two-Way Price & Rate Controls** — edit either the **Limit Price** (in $0.05 ticks) or the **Annual Rate %** and the other updates automatically, with **Use Mid** and **Use Natural** shortcuts and **Day** / **GTC** time-in-force selection.
 - **Dry-Run Verification** — previews buying-power effect, fees, and warnings from tastytrade before you click **Submit Box Order**. Previews that finish after you have changed any input are discarded.
-- **Exactly What You Previewed** — **Submit Box Order** sends the exact order shown in the latest successful preview. If any input changed since then, the order is re-validated instead of submitted. The same order is dry-run once more immediately before submission.
+- **Exactly What You Previewed** — **Submit Box Order** sends the exact order shown in the latest successful preview. If any input changed since then, the order is re-validated instead of submitted. The same order is dry-run once more immediately before submission. A missing broker order ID is treated as unknown, not success.
 
 ---
 
@@ -73,26 +75,32 @@ Build and submit 4-leg SPX box spread orders to **borrow** (sell a box) or **len
 
 Configure background check behavior and Auto-Invest defaults in the **Settings** tab (synced via Chrome sync storage; these contain no account information):
 
-- **Auto-Invest Check Frequency** — choose **Once a day**, **Once a week**, or a **Custom** interval in **seconds**, **minutes**, or **days** (minimum 5 seconds).
-- **Cash Cushion** — set the minimum excess cash kept uninvested per account (defaults to **$500**).
+- **Auto-Invest Check Frequency** — choose **Once a day**, **Once a week**, or a **Custom** interval in **seconds**, **minutes**, or **days** (minimum 30 seconds, matching Chrome's alarm floor).
+- **Cash Cushion** — set the minimum estimated excess cash kept uninvested per account (defaults to **$500**).
+- **Order caps** — set maximum automatic order quantity and notional.
+- **Clear local data** — removes locally stored extension data on this device. Logging out, clearing data, or uninstalling does **not** cancel orders already sent to tastytrade.
 
 ---
 
 ## Permissions
 
 - `alarms` — schedules periodic background checks for idle cash notifications and Auto-Invest.
-- `notifications` — alerts you to idle excess cash, submitted auto-trades, or orders needing manual review.
+- `notifications` — alerts you to idle excess cash, submitted auto-trades, or orders needing manual review. Notification text is masked by default.
 - `sidePanel` — provides the Chrome Side Panel interface.
-- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, and notification cooldowns) **locally on this device only**, and syncs only non-account preferences (check frequency, cash cushion, and SPX Box benchmark ticker).
+- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, and syncs only non-account preferences (check frequency, cash cushion, order caps, and SPX Box benchmark ticker).
 - Host permissions (`https://my.tastytrade.com/*`, `https://api.tastytrade.com/*`) — injects the native **Cash** sidebar module and communicates with tastytrade using your active web session.
+
+Requires Chrome 120 or later.
 
 ---
 
 ## Privacy
 
-This extension collects **no analytics, telemetry, or personal data**. It communicates only with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session.
+This extension does **not** operate a developer collection service and includes **no analytics or telemetry**. It does read and process brokerage data needed to show balances and place orders you request: account numbers and names, cash and margin fields, positions, live and filled orders, quotes, dry-run results, and order identifiers.
 
-Brokerage account numbers and account-specific settings are kept in Chrome local storage on this device and are never synced. Older versions synced Auto-Invest toggles and target tickers; on update, target tickers are moved to local storage, synced Auto-Invest toggles are deleted, and Auto-Invest must be re-enabled with consent.
+That data is processed in the browser and, where noted above, stored in Chrome local storage on this device (account identifiers, per-account settings, cooldowns, and uncertain-order records). Non-account preferences may sync through Chrome sync. Chrome notifications are shown on this device and omit account names, balances, and order IDs.
+
+The extension communicates with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session. Older versions synced Auto-Invest toggles and target tickers; on update, target tickers are moved to local storage, synced Auto-Invest toggles are deleted, and Auto-Invest must be re-enabled with consent.
 
 ---
 
@@ -103,7 +111,7 @@ npm install
 npm run build
 ```
 
-The build is cross-platform (Windows, macOS, Linux) and requires Node.js 16.7 or later. Load the generated `dist/` folder as an unpacked extension at `chrome://extensions` with **Developer mode** enabled.
+The build requires Node.js 22 or later. Load the generated `dist/` folder as an unpacked extension at `chrome://extensions` with **Developer mode** enabled. Build from the exact release commit you intend to distribute. The MIT `LICENSE` file is copied into `dist/`.
 
 ---
 

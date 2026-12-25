@@ -1,6 +1,8 @@
 import {
 	AUTO_INVEST_CUSHION,
 	AUTO_INVEST_SETTINGS_STORAGE_KEY,
+	DEFAULT_MAX_ORDER_NOTIONAL,
+	DEFAULT_MAX_ORDER_QUANTITY,
 	MIN_CHECK_INTERVAL_SECONDS
 } from './constants.js';
 import type { AutoInvestSettings, CheckFrequencyPreset, CheckFrequencyUnit } from '../types/tw.js';
@@ -9,7 +11,9 @@ export const DEFAULT_AUTO_INVEST_SETTINGS: AutoInvestSettings = {
 	frequencyPreset: 'daily',
 	customValue: 30,
 	customUnit: 'minutes',
-	cashCushion: AUTO_INVEST_CUSHION
+	cashCushion: AUTO_INVEST_CUSHION,
+	maxOrderQuantity: DEFAULT_MAX_ORDER_QUANTITY,
+	maxOrderNotional: DEFAULT_MAX_ORDER_NOTIONAL
 };
 
 const VALID_PRESETS: readonly CheckFrequencyPreset[] = ['daily', 'weekly', 'custom'];
@@ -46,7 +50,20 @@ export function normalizeAutoInvestSettings(raw: unknown): AutoInvestSettings {
 			? Math.round(parsedCushion * 100) / 100
 			: DEFAULT_AUTO_INVEST_SETTINGS.cashCushion;
 
-	return { frequencyPreset, customValue, customUnit, cashCushion };
+	const parsedMaxQty = typeof obj.maxOrderQuantity === 'number' ? obj.maxOrderQuantity : Number(obj.maxOrderQuantity);
+	const maxOrderQuantity =
+		Number.isInteger(parsedMaxQty) && parsedMaxQty >= 1
+			? parsedMaxQty
+			: DEFAULT_AUTO_INVEST_SETTINGS.maxOrderQuantity;
+
+	const parsedMaxNotional =
+		typeof obj.maxOrderNotional === 'number' ? obj.maxOrderNotional : Number(obj.maxOrderNotional);
+	const maxOrderNotional =
+		Number.isFinite(parsedMaxNotional) && parsedMaxNotional > 0
+			? Math.round(parsedMaxNotional * 100) / 100
+			: DEFAULT_AUTO_INVEST_SETTINGS.maxOrderNotional;
+
+	return { frequencyPreset, customValue, customUnit, cashCushion, maxOrderQuantity, maxOrderNotional };
 }
 
 export function getCheckIntervalMs(settings: AutoInvestSettings): number {

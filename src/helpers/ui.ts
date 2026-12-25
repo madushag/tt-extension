@@ -9,6 +9,10 @@ export function formatCurrency(value: number): string {
 	return currencyFormatter.format(value);
 }
 
+export function formatKnownCurrency(value: number | null | undefined): string {
+	return value === null || value === undefined || !Number.isFinite(value) ? 'Unknown' : formatCurrency(value);
+}
+
 export function formatPercent(value: number | null): string {
 	return value === null || !Number.isFinite(value) ? '--' : `${(value * 100).toFixed(2)}%`;
 }

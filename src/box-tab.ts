@@ -33,7 +33,8 @@ import {
 	hasBlockingWarnings,
 	TwAuthError
 } from './helpers/tw-api.js';
-import { createOrderDetailRow, formatCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
+import { parseConfirmedSubmit } from './helpers/tw-validate.js';
+import { createOrderDetailRow, formatCurrency, formatKnownCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
 import type {
 	AccountExcessCash,
 	BoxDirection,
@@ -226,7 +227,7 @@ function populateAccounts(): void {
 	for (const account of state.accounts) {
 		const option = document.createElement('option');
 		option.value = account.accountNumber;
-		option.textContent = `${account.accountName} (${account.accountNumber}) · ${formatCurrency(account.excessCashBalance)}`;
+		option.textContent = `${account.accountName} (${account.accountNumber}) · ${formatKnownCurrency(account.excessCashBalance)}`;
 		els.account.appendChild(option);
 	}
 	if (previous && state.accounts.some((a) => a.accountNumber === previous)) {
@@ -598,9 +599,12 @@ async function submitOrder(): Promise<void> {
 			return;
 		}
 		const res = await submitBoxOrder(twPost, accountNumber, order);
-		const orderId = res.data?.order?.id;
-		const status = res.data?.order?.status || 'Submitted';
-		renderPreviewMessage(orderId ? `Order #${orderId} (${status})` : `Order ${status}`, 'ok');
+		const confirmed = parseConfirmedSubmit(res);
+		if (!confirmed) {
+			renderPreviewMessage('Broker did not confirm an order ID. Status is unknown; do not resubmit until reconciled.', 'error');
+			return;
+		}
+		renderPreviewMessage(`Order #${confirmed.orderId} (${confirmed.status})`, 'ok');
 	} catch (error) {
 		renderPreviewMessage(error instanceof Error ? error.message : 'Order submission failed.', 'error');
 	} finally {

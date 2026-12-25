@@ -27,10 +27,11 @@ export interface TwBalanceResponse {
 export interface AccountExcessCash {
 	accountNumber: string;
 	accountName: string;
-	cashBalance: number;
-	futuresOvernightMargin: number;
-	cryptoMargin: number;
-	excessCashBalance: number;
+	cashBalance: number | null;
+	futuresOvernightMargin: number | null;
+	cryptoMargin: number | null;
+	excessCashBalance: number | null;
+	balancesKnown: boolean;
 }
 
 export interface TwApiGetResponse {
@@ -46,6 +47,8 @@ export interface TickerQuote {
 	mid: number | null;
 	ask: number | null;
 	dividendYield: number | null;
+	updatedAt: number | null;
+	tradingHalted: boolean;
 }
 
 export type TickerQuotes = Record<string, TickerQuote | null>;
@@ -148,6 +151,7 @@ export interface AutoTradeProposal {
 	quantity: number;
 	reason: string;
 	blocked?: boolean;
+	limitPrice?: number;
 }
 
 export interface DailyTradeRecord {
@@ -165,6 +169,12 @@ export interface DailyTradeRecord {
 	date: string;
 }
 
+export interface LiveOrderLeg {
+	symbol: string;
+	action: string;
+	quantity: number;
+}
+
 export interface LiveOrderItem {
 	id: string;
 	accountNumber: string;
@@ -177,6 +187,9 @@ export interface LiveOrderItem {
 	timeInForce: string;
 	status: string;
 	source?: string;
+	legs: LiveOrderLeg[];
+	statusKnown: boolean;
+	supportedCancel: boolean;
 }
 
 export interface TwOrderDryRunData {
@@ -237,4 +250,17 @@ export interface AutoInvestSettings {
 	customValue: number;
 	customUnit: CheckFrequencyUnit;
 	cashCushion: number;
+	maxOrderQuantity: number;
+	maxOrderNotional: number;
+}
+
+export interface UncertainOrderRecord {
+	accountNumber: string;
+	symbol: string;
+	action: string;
+	quantity: number;
+	limitPrice?: number;
+	source: string;
+	recordedAt: number;
+	reason: string;
 }

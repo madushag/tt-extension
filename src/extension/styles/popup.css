@@ -163,6 +163,10 @@ body {
 	color: #ef4444;
 }
 
+.metric-unknown .metric-value {
+	color: #fbbf24;
+}
+
 .holding-section {
 	margin-top: 6px;
 	padding-top: 6px;

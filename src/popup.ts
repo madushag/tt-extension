@@ -1,5 +1,5 @@
 import { initBoxTab, loadBoxTab } from './box-tab.js';
-import { createOrderDetailRow, formatCurrency, isMissingReceiverError } from './helpers/ui.js';
+import { createOrderDetailRow, formatCurrency, formatKnownCurrency, isMissingReceiverError } from './helpers/ui.js';
 import {
 	ACCOUNT_ORDER_STORAGE_KEY,
 	ACCOUNT_TICKER_STORAGE_KEY,
@@ -11,9 +11,14 @@ import {
 	MANUAL_ORDER_TAG,
 	MIN_CHECK_INTERVAL_SECONDS,
 	MSG_AUTO_TRADE_EXECUTED,
+	MSG_CLEAR_LOCAL_DATA,
 	MSG_MODULE_SHOWN,
+	MSG_RESOLVE_UNCERTAIN_ORDER,
+	MSG_SET_AUTO_INVEST,
+	MSG_STOP_ALL_AUTO_INVEST,
 	TARGET_TICKERS,
-	TW_SITE_ORIGIN
+	TW_SITE_ORIGIN,
+	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
 import { getAutoInvestSettings, normalizeAutoInvestSettings, saveAutoInvestSettings } from './helpers/settings.js';
 import {
@@ -35,6 +40,7 @@ import {
 	submitEquityOrder,
 	TwAuthError
 } from './helpers/tw-api.js';
+import { parseConfirmedSubmit } from './helpers/tw-validate.js';
 import type {
 	AccountDividends,
 	AccountExcessCash,
@@ -48,7 +54,8 @@ import type {
 	TickerQuotes,
 	TwOrderAction,
 	TwOrderType,
-	TwTimeInForce
+	TwTimeInForce,
+	UncertainOrderRecord
 } from './types/tw.js';
 
 type AutoInvestMap = Record<string, boolean>;
@@ -101,17 +108,20 @@ async function getAutoInvestAccounts(): Promise<AutoInvestMap> {
 }
 
 async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Promise<void> {
-	const current = await getAutoInvestAccounts();
-	if (enabled) {
-		current[accountNumber] = true;
-	} else {
-		delete current[accountNumber];
-	}
-	await chrome.storage.local.set({ [AUTO_INVEST_ACCOUNTS_STORAGE_KEY]: current });
+	const response = (await chrome.runtime.sendMessage({
+		type: MSG_SET_AUTO_INVEST,
+		accountNumber,
+		enabled
+	})) as { ok?: boolean; error?: string } | undefined;
+	if (!response?.ok) throw new Error(response?.error || 'Failed to update Auto-Invest');
 }
 
-async function stopAllAutoInvest(): Promise<void> {
-	await chrome.storage.local.remove(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
+async function stopAllAutoInvest(): Promise<string> {
+	const response = (await chrome.runtime.sendMessage({ type: MSG_STOP_ALL_AUTO_INVEST })) as
+		| { ok?: boolean; message?: string; error?: string }
+		| undefined;
+	if (!response?.ok) throw new Error(response?.error || 'Failed to stop Auto-Invest');
+	return response.message || 'Auto-Invest stopped. Orders already sent to the broker are not cancelled.';
 }
 
 function confirmAutoInvest(account: AccountExcessCash): Promise<boolean> {
@@ -151,14 +161,14 @@ function renderAutoInvestBanner(autoInvestMap: AutoInvestMap): void {
 	if (!banner || !textEl) return;
 	const count = Object.values(autoInvestMap).filter(Boolean).length;
 	banner.classList.toggle('hidden', count === 0);
-	textEl.textContent = `Auto-Invest is active on ${count} ${count === 1 ? 'account' : 'accounts'} and can submit live orders.`;
+	textEl.textContent = `Auto-Invest is active on ${count} ${count === 1 ? 'account' : 'accounts'} and can submit live orders. Stop prevents new orders; it does not cancel orders already sent to the broker.`;
 }
 
 async function refreshAutoInvestBanner(): Promise<void> {
 	renderAutoInvestBanner(await getAutoInvestAccounts());
 }
 
-function createMetricRow(label: string, value: number, isHighlight = false, isWarning = false): HTMLDivElement {
+function createMetricRow(label: string, value: number | null, isHighlight = false, isWarning = false): HTMLDivElement {
 	const row = document.createElement('div');
 	row.className = 'metric-row';
 	if (isHighlight) {
@@ -167,13 +177,14 @@ function createMetricRow(label: string, value: number, isHighlight = false, isWa
 			row.classList.add('metric-warning');
 		}
 	}
+	if (value === null) row.classList.add('metric-unknown');
 
 	const labelEl = document.createElement('span');
 	labelEl.textContent = label;
 
 	const valueEl = document.createElement('span');
 	valueEl.className = 'metric-value';
-	valueEl.textContent = formatCurrency(value);
+	valueEl.textContent = formatKnownCurrency(value);
 
 	row.appendChild(labelEl);
 	row.appendChild(valueEl);
@@ -444,12 +455,55 @@ function renderOrderPanel(
 	panel.appendChild(actions);
 
 	const twPost = createTabTwPost(tabId);
-	let validatedQty = 0;
-	let validatedOrderType: TwOrderType = 'Limit';
-	let validatedTif: TwTimeInForce = 'Day';
-	let validatedPrice: number | undefined = quote.price;
+	let dryRunSeq = 0;
+	let isSubmitting = false;
+	let validatedOrder: {
+		key: string;
+		qty: number;
+		orderType: TwOrderType;
+		timeInForce: TwTimeInForce;
+		price: number | undefined;
+	} | null = null;
+
+	const currentOrderKey = (): string | null => {
+		const qty = Number.parseInt(qtyInput.value, 10);
+		const orderType = typeSelect.value as TwOrderType;
+		const timeInForce = tifSelect.value as TwTimeInForce;
+		const parsedPrice = Number.parseFloat(priceInput.value);
+		const price = orderType === 'Limit' ? parsedPrice : undefined;
+		if (!Number.isInteger(qty) || qty <= 0) return null;
+		if (orderType === 'Limit' && (!Number.isFinite(parsedPrice) || parsedPrice <= 0)) return null;
+		return JSON.stringify({
+			tabId,
+			accountNumber: account.accountNumber,
+			symbol,
+			action,
+			qty,
+			orderType,
+			timeInForce,
+			price: price ?? null
+		});
+	};
+
+	const setInputsDisabled = (disabled: boolean): void => {
+		qtyInput.disabled = disabled;
+		priceInput.disabled = disabled || typeSelect.value === 'Market';
+		typeSelect.disabled = disabled;
+		tifSelect.disabled = disabled;
+		cancelBtn.disabled = disabled;
+		if (quoteSlider) quoteSlider.disabled = disabled;
+	};
+
+	const invalidateValidation = (): void => {
+		dryRunSeq += 1;
+		validatedOrder = null;
+		confirmBtn.disabled = true;
+	};
 
 	const runDryRun = async (): Promise<boolean> => {
+		if (isSubmitting) return false;
+		invalidateValidation();
+		const seq = dryRunSeq;
 		const qty = Number.parseInt(qtyInput.value, 10);
 		const orderType = typeSelect.value as TwOrderType;
 		const timeInForce = tifSelect.value as TwTimeInForce;
@@ -471,6 +525,7 @@ function renderOrderPanel(
 			return false;
 		}
 
+		const key = currentOrderKey();
 		headerAccent.textContent = `${qty} ${symbol} ${sideLabel}`;
 		if (previewEl.childElementCount === 0) {
 			previewEl.className = 'order-preview';
@@ -491,6 +546,8 @@ function renderOrderPanel(
 				price,
 				MANUAL_ORDER_TAG
 			);
+			if (seq !== dryRunSeq || isSubmitting || currentOrderKey() !== key) return false;
+
 			const bpRaw = result.data?.['buying-power-effect']?.['change-in-buying-power'];
 			const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
 			const rawWarnings = result.data?.warnings ?? [];
@@ -499,7 +556,7 @@ function renderOrderPanel(
 
 			const estUnitPrice = price ?? quote.price;
 			const tradeCost = qty * estUnitPrice;
-			const fees = feesRaw ? Number.parseFloat(feesRaw) : 0;
+			const fees = feesRaw ? Number.parseFloat(feesRaw) : Number.NaN;
 			const totalCost = tradeCost + (Number.isFinite(fees) ? fees : 0);
 
 			previewEl.innerHTML = '';
@@ -512,9 +569,9 @@ function renderOrderPanel(
 			);
 			details.appendChild(createOrderDetailRow('Time in Force', timeInForce));
 			details.appendChild(createOrderDetailRow('Estimated Trade Cost', formatCurrency(tradeCost), effectTag));
-			if (feesRaw !== undefined) {
-				details.appendChild(createOrderDetailRow('Est. Fees', formatCurrency(Number.isFinite(fees) ? fees : 0), 'db'));
-			}
+			details.appendChild(
+				createOrderDetailRow('Est. Fees', Number.isFinite(fees) ? formatCurrency(fees) : 'Unknown', 'db')
+			);
 			details.appendChild(createOrderDetailRow('Estimated Total', formatCurrency(totalCost), effectTag));
 
 			if (bpRaw !== undefined) {
@@ -536,13 +593,11 @@ function renderOrderPanel(
 				return false;
 			}
 
-			validatedQty = qty;
-			validatedOrderType = orderType;
-			validatedTif = timeInForce;
-			validatedPrice = price;
+			validatedOrder = { key: key ?? '', qty, orderType, timeInForce, price };
 			confirmBtn.disabled = false;
 			return true;
 		} catch (error) {
+			if (seq !== dryRunSeq) return false;
 			previewEl.innerHTML = '';
 			previewEl.className = 'order-preview order-preview-error';
 			previewEl.textContent = error instanceof Error ? error.message : 'Dry-run failed.';
@@ -552,7 +607,8 @@ function renderOrderPanel(
 
 	let dryRunTimer: number | undefined;
 	const scheduleDryRun = (): void => {
-		confirmBtn.disabled = true;
+		if (isSubmitting) return;
+		invalidateValidation();
 		window.clearTimeout(dryRunTimer);
 		dryRunTimer = window.setTimeout(() => {
 			void runDryRun();
@@ -577,34 +633,92 @@ function renderOrderPanel(
 	});
 
 	confirmBtn.addEventListener('click', async () => {
-		const passed = await runDryRun();
-		if (!passed) return;
+		if (isSubmitting) return;
+		const snapshot = validatedOrder;
+		const key = currentOrderKey();
+		if (!snapshot || !key || snapshot.key !== key) {
+			previewEl.className = 'order-preview order-preview-error';
+			previewEl.textContent = 'Order changed since the preview. Re-validating...';
+			void runDryRun();
+			return;
+		}
 
+		isSubmitting = true;
+		invalidateValidation();
+		window.clearTimeout(dryRunTimer);
+		setInputsDisabled(true);
 		confirmBtn.disabled = true;
 		previewEl.innerHTML = '';
 		previewEl.className = 'order-preview';
-		previewEl.textContent = 'Submitting trade...';
+		previewEl.textContent = `Submitting ${snapshot.qty} ${symbol}...`;
 
 		try {
+			const stored = await chrome.storage.local.get(UNCERTAIN_ORDERS_STORAGE_KEY);
+			const uncertain = (stored[UNCERTAIN_ORDERS_STORAGE_KEY] as Record<string, UncertainOrderRecord> | undefined) ?? {};
+			if (uncertain[account.accountNumber]) {
+				previewEl.className = 'order-preview order-preview-error';
+				previewEl.textContent = 'An unconfirmed order is still open for this account. Reconcile it before submitting again.';
+				return;
+			}
+
+			const recheck = await dryRunEquityOrder(
+				twPost,
+				account.accountNumber,
+				symbol,
+				snapshot.qty,
+				action,
+				snapshot.orderType,
+				snapshot.timeInForce,
+				snapshot.price,
+				MANUAL_ORDER_TAG
+			);
+			if (hasBlockingWarnings(recheck)) {
+				previewEl.className = 'order-preview order-preview-error';
+				previewEl.textContent = 'Dry-run now returns warnings. Order not submitted.';
+				return;
+			}
+
 			const res = await submitEquityOrder(
 				twPost,
 				account.accountNumber,
 				symbol,
-				validatedQty,
+				snapshot.qty,
 				action,
-				validatedOrderType,
-				validatedTif,
-				validatedPrice,
+				snapshot.orderType,
+				snapshot.timeInForce,
+				snapshot.price,
 				MANUAL_ORDER_TAG
 			);
-			const orderId = res.data?.order?.id ? String(res.data.order.id) : `manual-${Date.now()}`;
-			const status = res.data?.order?.status || 'Submitted';
+			const confirmed = parseConfirmedSubmit(res);
+			if (!confirmed) {
+				await chrome.storage.local.set({
+					[UNCERTAIN_ORDERS_STORAGE_KEY]: {
+						...uncertain,
+						[account.accountNumber]: {
+							accountNumber: account.accountNumber,
+							symbol,
+							action,
+							quantity: snapshot.qty,
+							limitPrice: snapshot.price,
+							source: MANUAL_ORDER_TAG.source,
+							recordedAt: Date.now(),
+							reason: 'Broker response did not include a confirmed order ID and status'
+						} satisfies UncertainOrderRecord
+					}
+				});
+				previewEl.className = 'order-preview order-preview-error';
+				previewEl.textContent = 'Broker did not confirm an order ID. Status is unknown; do not resubmit until reconciled.';
+				return;
+			}
 			previewEl.className = 'order-preview order-preview-ok';
-			previewEl.textContent = `Order #${orderId} (${status})`;
+			previewEl.textContent = `Order #${confirmed.orderId} (${confirmed.status})`;
 			window.setTimeout(onOrderSubmitted, 1500);
 		} catch (error) {
 			previewEl.className = 'order-preview order-preview-error';
 			previewEl.textContent = error instanceof Error ? error.message : 'Order submission failed.';
+		} finally {
+			isSubmitting = false;
+			setInputsDisabled(false);
 		}
 	});
 
@@ -639,7 +753,8 @@ function renderAccountCard(
 		saveAccountOrder(listEl);
 	});
 
-	const isNegative = account.excessCashBalance < 0;
+	const isNegative = account.excessCashBalance !== null && account.excessCashBalance < 0;
+	const balancesUnknown = !account.balancesKnown || account.excessCashBalance === null;
 
 	const header = document.createElement('div');
 	header.className = 'account-header';
@@ -657,9 +772,13 @@ function renderAccountCard(
 	nameEl.textContent = account.accountName;
 
 	const badgeEl = document.createElement('span');
-	badgeEl.className = isNegative ? 'status-badge status-badge-warning' : 'status-badge status-badge-ok';
-	badgeEl.textContent = isNegative ? '!' : '✓';
-	badgeEl.title = isNegative ? 'Using margin — accruing interest' : 'No margin used — in good standing';
+	badgeEl.className = balancesUnknown || isNegative ? 'status-badge status-badge-warning' : 'status-badge status-badge-ok';
+	badgeEl.textContent = balancesUnknown ? '?' : isNegative ? '!' : '✓';
+	badgeEl.title = balancesUnknown
+		? 'Balance data is unknown'
+		: isNegative
+			? 'Using margin — accruing interest'
+			: 'No margin used — in good standing';
 
 	titleGroup.appendChild(gripEl);
 	titleGroup.appendChild(nameEl);
@@ -678,8 +797,36 @@ function renderAccountCard(
 	metricsGroup.appendChild(createMetricRow('Cash Balance', account.cashBalance));
 	metricsGroup.appendChild(createMetricRow('Futures Overnight Margin', account.futuresOvernightMargin));
 	metricsGroup.appendChild(createMetricRow('Crypto Margin', account.cryptoMargin));
-	metricsGroup.appendChild(createMetricRow('Excess Cash Balance', account.excessCashBalance, true, isNegative));
+	metricsGroup.appendChild(
+		createMetricRow('Excess Cash (est.)', account.excessCashBalance, true, isNegative || balancesUnknown)
+	);
+	const estimateNote = document.createElement('div');
+	estimateNote.className = 'settings-hint';
+	estimateNote.textContent = 'Estimate: cash balance minus reported futures overnight and cryptocurrency margin. Not withdrawable cash.';
+	metricsGroup.appendChild(estimateNote);
 	card.appendChild(metricsGroup);
+
+	const uncertainEl = document.createElement('div');
+	uncertainEl.className = 'order-warning-box hidden';
+	card.appendChild(uncertainEl);
+	void chrome.storage.local.get(UNCERTAIN_ORDERS_STORAGE_KEY).then((stored) => {
+		const uncertain = (stored[UNCERTAIN_ORDERS_STORAGE_KEY] as Record<string, UncertainOrderRecord> | undefined) ?? {};
+		const record = uncertain[account.accountNumber];
+		if (!record) return;
+		uncertainEl.classList.remove('hidden');
+		uncertainEl.textContent = 'Unconfirmed order status. New orders are blocked until you reconcile. ';
+		const resolveBtn = document.createElement('button');
+		resolveBtn.type = 'button';
+		resolveBtn.className = 'trade-action-btn';
+		resolveBtn.textContent = 'Mark reconciled';
+		resolveBtn.addEventListener('click', () => {
+			void chrome.runtime.sendMessage({
+				type: MSG_RESOLVE_UNCERTAIN_ORDER,
+				accountNumber: account.accountNumber
+			}).then(() => cardRefreshers.get(account.accountNumber)?.());
+		});
+		uncertainEl.appendChild(resolveBtn);
+	});
 
 	if (holdings !== undefined) {
 		const holdingSection = document.createElement('div');
@@ -869,7 +1016,7 @@ function renderAccountCard(
 
 	const renderAutoProposal = (enabled: boolean): void => {
 		proposalContainer.innerHTML = '';
-		if (!enabled) return;
+		if (!enabled || !account.balancesKnown) return;
 		const proposal = computeAutoTradeProposal(account, quotes, selectedTicker, holdings ?? [], cashCushion);
 		if (!proposal) return;
 
@@ -901,7 +1048,7 @@ function renderAccountCard(
 		proposalContainer.appendChild(banner);
 	};
 
-	const investableCash = account.excessCashBalance - cashCushion;
+	const investableCash = account.excessCashBalance === null ? 0 : account.excessCashBalance - cashCushion;
 	const sharesSection = document.createElement('div');
 	sharesSection.className = 'shares-section';
 
@@ -926,7 +1073,8 @@ function renderAccountCard(
 
 		const valueEl = document.createElement('span');
 		valueEl.className = 'share-value';
-		const shares = price ? Math.floor(investableCash / price) : 0;
+		const execPrice = quote?.ask ?? price;
+		const shares = execPrice ? Math.floor(investableCash / execPrice) : 0;
 		if (price) {
 			valueEl.textContent = `${shares.toLocaleString()} ${shares === 1 ? 'share' : 'shares'}`;
 		} else {
@@ -970,9 +1118,13 @@ function renderAccountCard(
 			if (!(await confirmAutoInvest(account))) return;
 			autoCheckbox.checked = true;
 		}
-		autoInvestMap[account.accountNumber] = enabled;
-		void setAutoInvestAccount(account.accountNumber, enabled);
-		renderAutoProposal(enabled);
+		try {
+			await setAutoInvestAccount(account.accountNumber, enabled);
+			autoInvestMap[account.accountNumber] = enabled;
+			renderAutoProposal(enabled);
+		} catch {
+			autoCheckbox.checked = !enabled;
+		}
 	});
 
 	tickerSelect.addEventListener('change', () => {
@@ -1009,7 +1161,10 @@ function renderAccountCard(
 				const top = document.createElement('div');
 				top.className = 'trade-item-title';
 				const pricePart = order.price ? ` @ $${Number.parseFloat(order.price).toFixed(2)}` : '';
-				top.textContent = `${order.action} ${order.quantity} ${order.symbol}${pricePart}`;
+				const legsText = (order.legs ?? [])
+					.map((leg) => `${leg.action} ${leg.quantity} ${leg.symbol}`)
+					.join('; ');
+				top.textContent = `${legsText || `${order.action} ${order.quantity} ${order.symbol}`}${pricePart}`;
 
 				const sub = document.createElement('div');
 				sub.className = 'trade-item-sub';
@@ -1021,9 +1176,15 @@ function renderAccountCard(
 				const cancelBtn = document.createElement('button');
 				cancelBtn.type = 'button';
 				cancelBtn.className = 'trade-action-btn trade-cancel-btn';
-				cancelBtn.textContent = 'Cancel';
+				cancelBtn.textContent = order.supportedCancel ? 'Cancel' : 'Details';
 				cancelBtn.addEventListener('click', async (event) => {
 					event.stopPropagation();
+					const details = `${legsText || `${order.action} ${order.quantity} ${order.symbol}`}\nStatus: ${order.status}\nOrder #${order.id}`;
+					if (!order.supportedCancel) {
+						window.alert(`This order is shown in full and is not cancelled from this panel.\n\n${details}`);
+						return;
+					}
+					if (!window.confirm(`Cancel this order?\n\n${details}`)) return;
 					cancelBtn.disabled = true;
 					cancelBtn.textContent = 'Cancelling...';
 					try {
@@ -1081,7 +1242,9 @@ function renderAccountCard(
 						bid: null,
 						mid: null,
 						ask: null,
-						dividendYield: null
+						dividendYield: null,
+						updatedAt: null,
+						tradingHalted: false
 					};
 					openOrderPanel(trade.symbol, oppositeAction, trade.quantity, quote);
 				});
@@ -1127,14 +1290,18 @@ function renderSummaryCard(
 
 	let totalCash = 0;
 	let totalExcessCash = 0;
+	let cashKnown = true;
+	let excessKnown = true;
 	let totalInvested = 0;
 	let totalYearlyInterest = 0;
 	let totalEarnedYtd = 0;
 	let totalEarnedForYear = 0;
 
 	for (const account of accounts) {
-		totalCash += account.cashBalance;
-		totalExcessCash += account.excessCashBalance;
+		if (account.cashBalance === null) cashKnown = false;
+		else totalCash += account.cashBalance;
+		if (account.excessCashBalance === null) excessKnown = false;
+		else totalExcessCash += account.excessCashBalance;
 		const holdings = holdingsByAccount.get(account.accountNumber) ?? [];
 		for (const pos of holdings) {
 			const quote = quotes[pos.symbol];
@@ -1161,11 +1328,11 @@ function renderSummaryCard(
 
 	type SummaryStat = { label: string; value: string; accentClass?: string; hasYearSelect?: boolean };
 	const stats: SummaryStat[] = [
-		{ label: 'Total Cash', value: formatCurrency(totalCash) },
+		{ label: 'Total Cash', value: cashKnown ? formatCurrency(totalCash) : 'Unknown' },
 		{
-			label: 'Total Excess Cash',
-			value: formatCurrency(totalExcessCash),
-			accentClass: totalExcessCash < 0 ? 'summary-value-warn' : 'summary-value-ok'
+			label: 'Total Excess Cash (est.)',
+			value: excessKnown ? formatCurrency(totalExcessCash) : 'Unknown',
+			accentClass: !excessKnown || totalExcessCash < 0 ? 'summary-value-warn' : 'summary-value-ok'
 		},
 		{ label: 'Total Invested', value: formatCurrency(totalInvested) },
 		{ label: 'Earned YTD', value: formatCurrency(totalEarnedYtd), accentClass: 'summary-value-ok' },
@@ -1357,11 +1524,15 @@ function populateSettingsForm(settings: AutoInvestSettings): void {
 	const customUnitEl = document.getElementById('settings-custom-unit') as HTMLSelectElement | null;
 	const hintEl = document.getElementById('settings-freq-hint');
 	const cushionEl = document.getElementById('settings-cash-cushion') as HTMLInputElement | null;
+	const maxQtyEl = document.getElementById('settings-max-qty') as HTMLInputElement | null;
+	const maxNotionalEl = document.getElementById('settings-max-notional') as HTMLInputElement | null;
 
 	if (presetEl) presetEl.value = settings.frequencyPreset;
 	if (customValEl) customValEl.value = String(settings.customValue);
 	if (customUnitEl) customUnitEl.value = settings.customUnit;
 	if (cushionEl) cushionEl.value = String(settings.cashCushion);
+	if (maxQtyEl) maxQtyEl.value = String(settings.maxOrderQuantity);
+	if (maxNotionalEl) maxNotionalEl.value = String(settings.maxOrderNotional);
 
 	const isCustom = settings.frequencyPreset === 'custom';
 	customRowEl?.classList.toggle('hidden', !isCustom);
@@ -1381,6 +1552,8 @@ function initSettingsTab(): void {
 	const customUnitEl = document.getElementById('settings-custom-unit') as HTMLSelectElement | null;
 	const hintEl = document.getElementById('settings-freq-hint');
 	const cushionEl = document.getElementById('settings-cash-cushion') as HTMLInputElement | null;
+	const maxQtyEl = document.getElementById('settings-max-qty') as HTMLInputElement | null;
+	const maxNotionalEl = document.getElementById('settings-max-notional') as HTMLInputElement | null;
 	const statusEl = document.getElementById('settings-status');
 
 	const setSettingsStatus = (message: string, isError = false): void => {
@@ -1409,6 +1582,8 @@ function initSettingsTab(): void {
 		const customUnit = (customUnitEl?.value ?? 'minutes') as CheckFrequencyUnit;
 		const customValue = Number.parseInt(customValEl?.value ?? '', 10);
 		const cashCushion = Number.parseFloat(cushionEl?.value ?? '');
+		const maxOrderQuantity = Number.parseInt(maxQtyEl?.value ?? '', 10);
+		const maxOrderNotional = Number.parseFloat(maxNotionalEl?.value ?? '');
 
 		if (frequencyPreset === 'custom') {
 			if (!Number.isInteger(customValue) || customValue < 1) {
@@ -1426,11 +1601,23 @@ function initSettingsTab(): void {
 			return;
 		}
 
+		if (!Number.isInteger(maxOrderQuantity) || maxOrderQuantity < 1) {
+			setSettingsStatus('Max order quantity must be at least 1 share.', true);
+			return;
+		}
+
+		if (!Number.isFinite(maxOrderNotional) || maxOrderNotional <= 0) {
+			setSettingsStatus('Max order notional must be greater than $0.', true);
+			return;
+		}
+
 		void saveAutoInvestSettings({
 			frequencyPreset,
 			customValue: Number.isInteger(customValue) && customValue >= 1 ? customValue : 30,
 			customUnit,
-			cashCushion
+			cashCushion,
+			maxOrderQuantity,
+			maxOrderNotional
 		})
 			.then((saved) => {
 				populateSettingsForm(saved);
@@ -1439,6 +1626,16 @@ function initSettingsTab(): void {
 			.catch((error: unknown) => {
 				setSettingsStatus(error instanceof Error ? error.message : 'Failed to save settings.', true);
 			});
+	});
+
+	document.getElementById('settings-clear-data')?.addEventListener('click', () => {
+		if (!window.confirm('Clear local extension data on this device? This does not cancel broker orders. Logging out or uninstalling also does not cancel orders.')) {
+			return;
+		}
+		void chrome.runtime.sendMessage({ type: MSG_CLEAR_LOCAL_DATA }).then(() => {
+			setSettingsStatus('Local data cleared.');
+			void loadBalances();
+		});
 	});
 
 	void loadSettingsTab();
@@ -1522,7 +1719,12 @@ document.addEventListener('DOMContentLoaded', () => {
 	});
 
 	document.getElementById('auto-invest-stop-all')?.addEventListener('click', () => {
-		void stopAllAutoInvest();
+		void stopAllAutoInvest()
+			.then((message) => {
+				const textEl = document.getElementById('auto-invest-banner-text');
+				if (textEl) textEl.textContent = message;
+			})
+			.catch(() => undefined);
 	});
 	void refreshAutoInvestBanner();
 

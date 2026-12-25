@@ -155,18 +155,30 @@
 						</select>
 					</label>
 				</div>
-				<div id="settings-freq-hint" class="settings-hint">Minimum custom interval is 5 seconds.</div>
+				<div id="settings-freq-hint" class="settings-hint">Minimum custom interval is 30 seconds. Chrome alarms are best-effort and may fire later than the requested time.</div>
 
 				<div class="order-inputs">
 					<label class="order-field">Cash Cushion ($)
 						<input id="settings-cash-cushion" class="order-input" type="number" min="0" step="50" value="500" />
 					</label>
 				</div>
-				<div class="settings-hint">Minimum excess cash kept uninvested per account (default $500).</div>
+				<div class="settings-hint">Minimum excess cash kept uninvested per account (default $500). Excess cash is an estimate: cash balance minus reported futures overnight and cryptocurrency margin requirements.</div>
+
+				<div class="order-inputs">
+					<label class="order-field">Max Auto Order Quantity
+						<input id="settings-max-qty" class="order-input" type="number" min="1" step="1" value="1000" />
+					</label>
+					<label class="order-field">Max Auto Order Notional ($)
+						<input id="settings-max-notional" class="order-input" type="number" min="1" step="100" value="25000" />
+					</label>
+				</div>
+				<div class="settings-hint">Caps apply to automatic orders. Auto-Invest places Day Limit orders only during regular US market hours, using a fresh executable bid/ask and a verified broker dry-run.</div>
 
 				<div class="order-actions">
 					<button id="settings-save" class="order-btn order-btn-confirm" type="submit">Save Settings</button>
+					<button id="settings-clear-data" class="order-btn order-btn-secondary" type="button">Clear local data</button>
 				</div>
+				<div class="settings-hint">Clearing local data, logging out, or uninstalling does not cancel orders already sent to tastytrade.</div>
 				<div id="settings-status" class="settings-status"></div>
 			</form>
 		</section>
@@ -185,7 +197,8 @@
 			<li>Orders are Day Limit orders at the current ask (buy) or bid (sell) for your target cash ETF.</li>
 			<li>It runs on your configured schedule whenever a logged-in tastytrade tab is open.</li>
 			<li>Risks include unexpected fills, wide spreads, margin interactions, API changes, and software bugs.</li>
-			<li>This setting stays on this device only. Use <strong>Stop all Auto-Invest</strong> to turn it off immediately.</li>
+			<li>This setting stays on this device only. Use <strong>Stop all Auto-Invest</strong> to prevent new orders. Stop does not cancel orders already sent to the broker.</li>
+			<li>Automatic orders run only during regular US market hours and skip stale quotes, wide spreads, incomplete broker data, and unconfirmed prior submissions.</li>
 		</ul>
 		<label class="box-checkbox consent-ack">
 			<input id="auto-invest-dialog-ack" type="checkbox" />
