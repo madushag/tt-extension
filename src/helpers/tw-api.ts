@@ -3,7 +3,7 @@ import {
 	AUTO_INVEST_TICKER,
 	AUTO_ORDER_TAG,
 	EXCESS_CASH_NOTIFY_THRESHOLD,
-	ORDER_SOURCE_PREFIX,
+	MANUAL_ORDER_TAG,
 	MSG_TW_API_DELETE,
 	MSG_TW_API_GET,
 	MSG_TW_API_POST,
@@ -257,7 +257,7 @@ export async function fetchTodayFilledOrders(
 				for (const raw of payload.data?.items ?? []) {
 					if (!raw.id || raw.status !== 'Filled') continue;
 					const source = raw.source;
-					if (!source?.startsWith(ORDER_SOURCE_PREFIX)) continue;
+					if (source !== AUTO_ORDER_TAG.source && source !== MANUAL_ORDER_TAG.source) continue;
 					const id = String(raw.id);
 					const leg = raw.legs?.[0];
 					if (!leg?.symbol) continue;

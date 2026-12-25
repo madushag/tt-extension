@@ -1,5 +1,8 @@
+import { initBoxTab, loadBoxTab } from './box-tab.js';
+import { createOrderDetailRow, formatCurrency, isMissingReceiverError } from './helpers/ui.js';
 import {
 	ACCOUNT_ORDER_STORAGE_KEY,
+	ACTIVE_TAB_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_CUSHION,
 	AUTO_INVEST_TICKER,
@@ -52,17 +55,6 @@ async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Pr
 		delete current[accountNumber];
 	}
 	await chrome.storage.sync.set({ [AUTO_INVEST_ACCOUNTS_STORAGE_KEY]: current });
-}
-
-const currencyFormatter = new Intl.NumberFormat('en-US', {
-	style: 'currency',
-	currency: 'USD',
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 2
-});
-
-function formatCurrency(value: number): string {
-	return currencyFormatter.format(value);
 }
 
 function createMetricRow(label: string, value: number, isHighlight = false, isWarning = false): HTMLDivElement {
@@ -155,35 +147,6 @@ function initDragAndDrop(listEl: HTMLElement): void {
 			listEl.appendChild(dragging);
 		}
 	});
-}
-
-function createOrderDetailRow(
-	label: string,
-	valueText: string,
-	suffixText?: string,
-	suffixClass?: string
-): HTMLDivElement {
-	const row = document.createElement('div');
-	row.className = 'order-detail-row';
-
-	const labelEl = document.createElement('span');
-	labelEl.className = 'order-detail-label';
-	labelEl.textContent = label;
-
-	const valueWrap = document.createElement('span');
-	valueWrap.className = 'order-detail-value';
-	valueWrap.textContent = valueText;
-
-	if (suffixText) {
-		const suffixEl = document.createElement('span');
-		suffixEl.className = suffixClass || 'order-debit-tag';
-		suffixEl.textContent = ` ${suffixText}`;
-		valueWrap.appendChild(suffixEl);
-	}
-
-	row.appendChild(labelEl);
-	row.appendChild(valueWrap);
-	return row;
 }
 
 function renderOrderPanel(
@@ -939,10 +902,6 @@ function renderAccounts(
 	updatedEl.textContent = `Updated ${new Date(updatedAt).toLocaleTimeString()}`;
 }
 
-function isMissingReceiverError(error: unknown): boolean {
-	return error instanceof Error && error.message.includes('Receiving end does not exist');
-}
-
 async function loadBalances(): Promise<void> {
 	const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
 	const updatedEl = document.getElementById('updated-at');
@@ -982,14 +941,68 @@ async function loadBalances(): Promise<void> {
 	}
 }
 
+type TabId = 'vbil' | 'box';
+
+let activeTab: TabId = 'vbil';
+let isBoxTabLoaded = false;
+
+function getSavedTab(): TabId {
+	try {
+		return localStorage.getItem(ACTIVE_TAB_STORAGE_KEY) === 'box' ? 'box' : 'vbil';
+	} catch {
+		return 'vbil';
+	}
+}
+
+function activateTab(tab: TabId): void {
+	activeTab = tab;
+	document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
+		btn.classList.toggle('tab-btn-active', btn.dataset.tab === tab);
+	});
+	document.querySelectorAll<HTMLElement>('.tab-panel').forEach((panel) => {
+		panel.classList.toggle('hidden', panel.id !== `tab-${tab}`);
+	});
+	try {
+		localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+	} catch {
+		// Ignore storage errors
+	}
+
+	if (tab === 'box' && !isBoxTabLoaded) {
+		isBoxTabLoaded = true;
+		void loadBoxTab();
+	}
+}
+
+async function refreshActiveTab(refreshBtn: HTMLButtonElement): Promise<void> {
+	if (activeTab === 'vbil') {
+		await loadBalances();
+		return;
+	}
+	refreshBtn.disabled = true;
+	try {
+		await loadBoxTab();
+	} finally {
+		refreshBtn.disabled = false;
+	}
+}
+
 document.addEventListener('DOMContentLoaded', () => {
 	const listEl = document.getElementById('accounts-list');
 	if (listEl) {
 		initDragAndDrop(listEl);
 	}
-	const refreshBtn = document.getElementById('refresh-btn');
+	initBoxTab();
+	document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			activateTab(btn.dataset.tab === 'box' ? 'box' : 'vbil');
+		});
+	});
+	activateTab(getSavedTab());
+
+	const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
 	refreshBtn?.addEventListener('click', () => {
-		void loadBalances();
+		void refreshActiveTab(refreshBtn);
 	});
 	chrome.runtime.onMessage.addListener((message) => {
 		if (message?.type === MSG_AUTO_TRADE_EXECUTED) {

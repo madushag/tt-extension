@@ -77,6 +77,64 @@ export interface OrderTag {
 	automated: boolean;
 }
 
+export type TwOptionAction = 'Buy to Open' | 'Sell to Open';
+
+export interface TwOptionOrderLeg {
+	'instrument-type': 'Equity Option';
+	symbol: string;
+	quantity: number;
+	action: TwOptionAction;
+}
+
+export interface TwMultiLegOrderRequest {
+	'order-type': 'Limit';
+	'time-in-force': TwTimeInForce;
+	price: string;
+	'price-effect': TwPriceEffect;
+	legs: TwOptionOrderLeg[];
+	source?: string;
+	'automated-source'?: boolean;
+}
+
+export type BoxDirection = 'borrow' | 'lend';
+
+export interface SpxStrike {
+	strike: number;
+	call: string;
+	put: string;
+}
+
+export interface SpxExpiration {
+	root: string;
+	date: string;
+	dte: number;
+	expirationType: string;
+	settlementType: string;
+	strikes: SpxStrike[];
+}
+
+export interface OptionQuote {
+	bid: number | null;
+	ask: number | null;
+	mid: number | null;
+}
+
+export interface BoxLegs {
+	lower: SpxStrike;
+	upper: SpxStrike;
+}
+
+export interface BoxStrikeSelection extends BoxLegs {
+	width: number;
+	quantity: number;
+	faceValue: number;
+}
+
+export interface BoxPricing {
+	mid: number | null;
+	natural: number | null;
+}
+
 export interface AutoTradeProposal {
 	action: TwOrderAction;
 	symbol: string;

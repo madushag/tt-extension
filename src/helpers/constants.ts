@@ -19,6 +19,19 @@ export const NOTIFY_REPEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const NON_BLOCKING_ORDER_WARNING_CODES = new Set(['tif.next_valid_session']);
 export const NOTIFIED_ACCOUNTS_STORAGE_KEY = 'notifiedAccounts';
 export const AUTO_INVEST_ACCOUNTS_STORAGE_KEY = 'autoInvestAccounts';
-export const ORDER_SOURCE_PREFIX = 'tw-cash-ext';
 export const AUTO_ORDER_TAG = { source: 'tw-cash-ext-auto', automated: true } as const;
 export const MANUAL_ORDER_TAG = { source: 'tw-cash-ext-manual', automated: false } as const;
+export const BOX_ORDER_TAG = { source: 'tw-cash-ext-box', automated: false } as const;
+
+export const ACTIVE_TAB_STORAGE_KEY = 'twActiveTab';
+
+export const BOX_UNDERLYING = 'SPX';
+export const BOX_PREFERRED_ROOT = 'SPX';
+export const BOX_CONTRACT_MULTIPLIER = 100;
+export const BOX_WIDTH_CANDIDATES = [100, 200, 250, 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000] as const;
+export const BOX_ROUND_STRIKE_STEPS = [500, 100] as const;
+export const BOX_STRIKE_RANGE_PCT = 0.4;
+export const BOX_NOTIONAL_TOLERANCE_PCT = 0.05;
+export const BOX_MIN_DTE = 30;
+export const BOX_PRICE_TICK = 0.05;
+export const BOX_DEFAULT_TARGET_FACE = 100000;

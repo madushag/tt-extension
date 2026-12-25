@@ -1,0 +1,605 @@
+import {
+	AUTO_INVEST_TICKER,
+	BOX_CONTRACT_MULTIPLIER,
+	BOX_DEFAULT_TARGET_FACE,
+	BOX_MIN_DTE,
+	BOX_ORDER_TAG,
+	BOX_PREFERRED_ROOT
+} from './helpers/constants.js';
+import {
+	buildBoxOrder,
+	computeBoxPricing,
+	dryRunBoxOrder,
+	effectiveAnnualRate,
+	fetchOptionQuotes,
+	fetchSpxExpirations,
+	fetchSpxSpot,
+	impliedAnnualRate,
+	isRoundStrike,
+	isStrikeInRange,
+	priceForAnnualRate,
+	roundToTick,
+	selectBoxStrikes,
+	submitBoxOrder
+} from './helpers/box-api.js';
+import {
+	createTabTwGet,
+	createTabTwPost,
+	fetchAllAccountExcessCash,
+	fetchTickerQuotes,
+	findTastytradeTabId,
+	hasBlockingWarnings,
+	TwAuthError
+} from './helpers/tw-api.js';
+import { createOrderDetailRow, formatCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
+import type {
+	AccountExcessCash,
+	BoxDirection,
+	BoxLegs,
+	BoxPricing,
+	OptionQuote,
+	SpxExpiration,
+	TwMultiLegOrderRequest,
+	TwTimeInForce
+} from './types/tw.js';
+
+interface BoxElements {
+	status: HTMLElement;
+	form: HTMLElement;
+	spot: HTMLElement;
+	benchmark: HTMLElement;
+	account: HTMLSelectElement;
+	direction: HTMLSelectElement;
+	target: HTMLInputElement;
+	expiration: HTMLSelectElement;
+	includeWeeklies: HTMLInputElement;
+	lower: HTMLSelectElement;
+	upper: HTMLSelectElement;
+	qty: HTMLInputElement;
+	autoStrikes: HTMLButtonElement;
+	summary: HTMLElement;
+	price: HTMLInputElement;
+	rate: HTMLInputElement;
+	tif: HTMLSelectElement;
+	useMid: HTMLButtonElement;
+	useNatural: HTMLButtonElement;
+	preview: HTMLElement;
+	submit: HTMLButtonElement;
+}
+
+interface CurrentBoxOrder {
+	accountNumber: string;
+	expiration: SpxExpiration;
+	legs: BoxLegs;
+	width: number;
+	quantity: number;
+	price: number;
+	order: TwMultiLegOrderRequest;
+}
+
+const DRY_RUN_DEBOUNCE_MS = 500;
+const TARGET_DEBOUNCE_MS = 500;
+
+const state = {
+	tabId: null as number | null,
+	accounts: [] as AccountExcessCash[],
+	expirations: [] as SpxExpiration[],
+	spot: null as number | null,
+	quotes: new Map<string, OptionQuote>(),
+	pricing: { mid: null, natural: null } as BoxPricing
+};
+
+let els: BoxElements | null = null;
+let dryRunTimer: number | undefined;
+let targetTimer: number | undefined;
+
+function queryElements(): BoxElements | null {
+	const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+	const found: BoxElements = {
+		status: byId('box-status'),
+		form: byId('box-form'),
+		spot: byId('box-spot'),
+		benchmark: byId('box-benchmark'),
+		account: byId('box-account'),
+		direction: byId('box-direction'),
+		target: byId('box-target'),
+		expiration: byId('box-expiration'),
+		includeWeeklies: byId('box-include-weeklies'),
+		lower: byId('box-lower'),
+		upper: byId('box-upper'),
+		qty: byId('box-qty'),
+		autoStrikes: byId('box-auto-strikes'),
+		summary: byId('box-summary'),
+		price: byId('box-price'),
+		rate: byId('box-rate'),
+		tif: byId('box-tif'),
+		useMid: byId('box-use-mid'),
+		useNatural: byId('box-use-natural'),
+		preview: byId('box-preview'),
+		submit: byId('box-submit')
+	};
+	return Object.values(found).every(Boolean) ? found : null;
+}
+
+function setBoxStatus(message: string, isError = false): void {
+	if (!els) return;
+	els.status.textContent = message;
+	els.status.className = isError ? 'status status-error' : 'status';
+	els.form.classList.add('hidden');
+}
+
+function showForm(): void {
+	if (!els) return;
+	els.status.classList.add('hidden');
+	els.form.classList.remove('hidden');
+}
+
+function renderPreviewMessage(message: string, variant: 'info' | 'error' | 'ok' = 'info'): void {
+	if (!els) return;
+	els.preview.innerHTML = '';
+	els.preview.className =
+		variant === 'error'
+			? 'order-preview order-preview-error'
+			: variant === 'ok'
+				? 'order-preview order-preview-ok'
+				: 'order-preview';
+	els.preview.textContent = message;
+}
+
+function getDirection(): BoxDirection {
+	return els?.direction.value === 'lend' ? 'lend' : 'borrow';
+}
+
+function expirationKey(exp: SpxExpiration): string {
+	return `${exp.root}|${exp.date}`;
+}
+
+function getSelectedExpiration(): SpxExpiration | undefined {
+	if (!els) return undefined;
+	return state.expirations.find((e) => expirationKey(e) === els.expiration.value);
+}
+
+function getSelectedLegs(): BoxLegs | null {
+	const exp = getSelectedExpiration();
+	if (!els || !exp) return null;
+	const lowerValue = Number.parseFloat(els.lower.value);
+	const upperValue = Number.parseFloat(els.upper.value);
+	const lower = exp.strikes.find((s) => s.strike === lowerValue);
+	const upper = exp.strikes.find((s) => s.strike === upperValue);
+	if (!lower || !upper || upper.strike <= lower.strike) return null;
+	return { lower, upper };
+}
+
+function getQuantity(): number {
+	const qty = Number.parseInt(els?.qty.value ?? '', 10);
+	return Number.isFinite(qty) && qty > 0 ? qty : 0;
+}
+
+function getPrice(): number {
+	const price = Number.parseFloat(els?.price.value ?? '');
+	return Number.isFinite(price) ? price : 0;
+}
+
+function populateAccounts(): void {
+	if (!els) return;
+	const previous = els.account.value;
+	els.account.innerHTML = '';
+	for (const account of state.accounts) {
+		const option = document.createElement('option');
+		option.value = account.accountNumber;
+		option.textContent = `${account.accountName} (${account.accountNumber}) · ${formatCurrency(account.excessCashBalance)}`;
+		els.account.appendChild(option);
+	}
+	if (previous && state.accounts.some((a) => a.accountNumber === previous)) {
+		els.account.value = previous;
+	}
+}
+
+function populateExpirations(): void {
+	if (!els) return;
+	const previous = els.expiration.value;
+	const includeWeeklies = els.includeWeeklies.checked;
+	const visible = state.expirations.filter(
+		(e) => e.dte >= 1 && (includeWeeklies || e.root === BOX_PREFERRED_ROOT)
+	);
+
+	els.expiration.innerHTML = '';
+	for (const exp of visible) {
+		const option = document.createElement('option');
+		option.value = expirationKey(exp);
+		const details = [exp.root, exp.settlementType, exp.expirationType].filter(Boolean).join(' · ');
+		option.textContent = `${exp.date} (${exp.dte}d) · ${details}`;
+		els.expiration.appendChild(option);
+	}
+
+	if (visible.some((e) => expirationKey(e) === previous)) {
+		els.expiration.value = previous;
+		return;
+	}
+
+	const preferred =
+		visible.find((e) => e.root === BOX_PREFERRED_ROOT && e.dte >= BOX_MIN_DTE) ??
+		visible.find((e) => e.dte >= BOX_MIN_DTE) ??
+		visible[0];
+	if (preferred) {
+		els.expiration.value = expirationKey(preferred);
+	}
+}
+
+function populateStrikeSelects(exp: SpxExpiration): void {
+	if (!els) return;
+	const spot = state.spot;
+	const strikes = spot === null ? exp.strikes : exp.strikes.filter((s) => isStrikeInRange(s.strike, spot));
+
+	for (const select of [els.lower, els.upper]) {
+		const previous = select.value;
+		select.innerHTML = '';
+		for (const s of strikes) {
+			const option = document.createElement('option');
+			option.value = String(s.strike);
+			option.textContent = isRoundStrike(s.strike) ? `${s.strike} ★` : String(s.strike);
+			select.appendChild(option);
+		}
+		if (strikes.some((s) => String(s.strike) === previous)) {
+			select.value = previous;
+		}
+	}
+}
+
+function syncRateFromPrice(): void {
+	const exp = getSelectedExpiration();
+	const legs = getSelectedLegs();
+	if (!els || !exp || !legs) return;
+	const rate = impliedAnnualRate(getPrice(), legs.upper.strike - legs.lower.strike, exp.dte);
+	els.rate.value = rate === null ? '' : (rate * 100).toFixed(2);
+}
+
+function syncPriceFromRate(): void {
+	const exp = getSelectedExpiration();
+	const legs = getSelectedLegs();
+	if (!els || !exp || !legs) return;
+	const ratePct = Number.parseFloat(els.rate.value);
+	const price = priceForAnnualRate(ratePct / 100, legs.upper.strike - legs.lower.strike, exp.dte);
+	if (price !== null) {
+		els.price.value = price.toFixed(2);
+	}
+}
+
+function setPrice(price: number): void {
+	if (!els) return;
+	els.price.value = roundToTick(price).toFixed(2);
+	syncRateFromPrice();
+}
+
+function renderSummary(): void {
+	if (!els) return;
+	els.summary.innerHTML = '';
+
+	const exp = getSelectedExpiration();
+	const legs = getSelectedLegs();
+	const qty = getQuantity();
+	if (!exp || !legs || qty <= 0) return;
+
+	const width = legs.upper.strike - legs.lower.strike;
+	const faceValue = width * BOX_CONTRACT_MULTIPLIER * qty;
+	const direction = getDirection();
+	const rateLabel = direction === 'borrow' ? 'borrow rate' : 'lend yield';
+	const { mid, natural } = state.pricing;
+	const priceText = (value: number | null): string =>
+		value === null ? 'Unavailable' : `${value.toFixed(2)} · ${formatPercent(impliedAnnualRate(value, width, exp.dte))} ${rateLabel}`;
+
+	const strikesText = `${legs.lower.strike} / ${legs.upper.strike}`;
+	const roundStrikes = isRoundStrike(legs.lower.strike) && isRoundStrike(legs.upper.strike);
+	const bracketsSpot = state.spot !== null && legs.lower.strike < state.spot && state.spot < legs.upper.strike;
+
+	els.summary.appendChild(createOrderDetailRow('Strikes', `${strikesText} (width ${width})`));
+	els.summary.appendChild(createOrderDetailRow('Face Value at Expiry', formatCurrency(faceValue)));
+	els.summary.appendChild(createOrderDetailRow('Contracts', `${qty * 4} (${qty} × 4 legs)`));
+	els.summary.appendChild(createOrderDetailRow('Days to Expiry', `${exp.dte} (${exp.root} ${exp.settlementType})`));
+	els.summary.appendChild(createOrderDetailRow('Mid', priceText(mid)));
+	els.summary.appendChild(createOrderDetailRow('Natural', priceText(natural)));
+
+	const price = getPrice();
+	if (price > 0) {
+		const cashNow = price * BOX_CONTRACT_MULTIPLIER * qty;
+		els.summary.appendChild(
+			createOrderDetailRow(direction === 'borrow' ? 'Cash Received Now' : 'Cash Paid Now', formatCurrency(cashNow))
+		);
+	}
+
+	if (!roundStrikes) {
+		els.summary.appendChild(createOrderDetailRow('Tip', 'Round (★) strikes usually quote tighter'));
+	}
+	if (!bracketsSpot) {
+		els.summary.appendChild(createOrderDetailRow('Tip', 'Strikes should bracket SPX spot'));
+	}
+}
+
+function buildCurrentOrder(): CurrentBoxOrder | null {
+	if (!els) return null;
+	const accountNumber = els.account.value;
+	const expiration = getSelectedExpiration();
+	const legs = getSelectedLegs();
+	const quantity = getQuantity();
+	const price = getPrice();
+	if (!accountNumber || !expiration || !legs || quantity <= 0 || !(price > 0)) return null;
+
+	const width = legs.upper.strike - legs.lower.strike;
+	if (price >= width) return null;
+
+	const order = buildBoxOrder(
+		getDirection(),
+		legs,
+		quantity,
+		price,
+		els.tif.value as TwTimeInForce,
+		BOX_ORDER_TAG
+	);
+	return { accountNumber, expiration, legs, width, quantity, price, order };
+}
+
+async function runDryRun(): Promise<boolean> {
+	if (!els) return false;
+	els.submit.disabled = true;
+
+	const current = buildCurrentOrder();
+	if (!current || state.tabId === null) {
+		renderPreviewMessage('Pick strikes, a quantity and a limit price below the strike width.', 'error');
+		return false;
+	}
+
+	els.preview.classList.add('order-preview-loading');
+	try {
+		const result = await dryRunBoxOrder(createTabTwPost(state.tabId), current.accountNumber, current.order);
+		const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
+		const parsedFees = feesRaw ? Math.abs(Number.parseFloat(feesRaw)) : 0;
+		const fees = Number.isFinite(parsedFees) ? parsedFees : 0;
+		const bpRaw = result.data?.['buying-power-effect']?.['change-in-buying-power'];
+		const direction = getDirection();
+		const effectiveRate = effectiveAnnualRate(
+			current.price,
+			fees,
+			current.width,
+			current.quantity,
+			current.expiration.dte,
+			direction
+		);
+
+		els.preview.innerHTML = '';
+		els.preview.className = 'order-preview';
+
+		const details = document.createElement('div');
+		details.className = 'order-details';
+		for (const leg of current.order.legs) {
+			details.appendChild(createOrderDetailRow(leg.action, `${leg.quantity} × ${leg.symbol}`));
+		}
+		details.appendChild(
+			createOrderDetailRow(
+				'Limit',
+				`${current.price.toFixed(2)} ${current.order['price-effect']}`,
+				current.order['time-in-force'],
+				'order-detail-label'
+			)
+		);
+		details.appendChild(createOrderDetailRow('Est. Fees', formatCurrency(fees)));
+		details.appendChild(
+			createOrderDetailRow(
+				direction === 'borrow' ? 'Borrow Rate incl. Fees' : 'Lend Yield incl. Fees',
+				formatPercent(effectiveRate)
+			)
+		);
+		if (bpRaw !== undefined) {
+			const bpNum = Math.abs(Number.parseFloat(bpRaw));
+			details.appendChild(
+				createOrderDetailRow('Estimated BP Effect', Number.isFinite(bpNum) ? formatCurrency(bpNum) : bpRaw)
+			);
+		}
+		els.preview.appendChild(details);
+
+		for (const warning of result.data?.warnings ?? []) {
+			if (!warning.message) continue;
+			const warnBox = document.createElement('div');
+			warnBox.className = 'order-warning-box';
+			warnBox.textContent = `! ${warning.message}`;
+			els.preview.appendChild(warnBox);
+		}
+
+		if (hasBlockingWarnings(result)) return false;
+
+		els.submit.disabled = false;
+		return true;
+	} catch (error) {
+		renderPreviewMessage(error instanceof Error ? error.message : 'Dry-run failed.', 'error');
+		return false;
+	}
+}
+
+function scheduleDryRun(): void {
+	if (!els) return;
+	els.submit.disabled = true;
+	window.clearTimeout(dryRunTimer);
+	dryRunTimer = window.setTimeout(() => {
+		void runDryRun();
+	}, DRY_RUN_DEBOUNCE_MS);
+}
+
+async function refreshQuotes(resetPrice: boolean): Promise<void> {
+	const legs = getSelectedLegs();
+	if (!legs || state.tabId === null) {
+		state.pricing = { mid: null, natural: null };
+		renderSummary();
+		return;
+	}
+
+	try {
+		state.quotes = await fetchOptionQuotes(createTabTwGet(state.tabId), [
+			legs.lower.call,
+			legs.upper.call,
+			legs.lower.put,
+			legs.upper.put
+		]);
+	} catch (error) {
+		renderPreviewMessage(error instanceof Error ? error.message : 'Failed to load option quotes.', 'error');
+		return;
+	}
+
+	state.pricing = computeBoxPricing(legs, state.quotes, getDirection());
+	if (resetPrice && state.pricing.mid !== null) {
+		setPrice(state.pricing.mid);
+	} else {
+		syncRateFromPrice();
+	}
+	renderSummary();
+	scheduleDryRun();
+}
+
+function autoSelectStrikes(): void {
+	const exp = getSelectedExpiration();
+	if (!els || !exp || state.spot === null) return;
+
+	populateStrikeSelects(exp);
+	const selection = selectBoxStrikes(exp, state.spot, Number.parseFloat(els.target.value));
+	if (!selection) {
+		renderPreviewMessage('No round-strike box found for this expiration. Pick strikes manually.', 'error');
+		return;
+	}
+
+	els.lower.value = String(selection.lower.strike);
+	els.upper.value = String(selection.upper.strike);
+	els.qty.value = String(selection.quantity);
+	void refreshQuotes(true);
+}
+
+export async function loadBoxTab(): Promise<void> {
+	if (!els) return;
+	setBoxStatus('Loading SPX option chain...');
+
+	try {
+		const tabId = await findTastytradeTabId();
+		if (tabId === null) {
+			setBoxStatus('Open my.tastytrade.com and log in.');
+			return;
+		}
+		state.tabId = tabId;
+
+		const twGet = createTabTwGet(tabId);
+		const [accounts, expirations, spot, tickerQuotes] = await Promise.all([
+			fetchAllAccountExcessCash(twGet),
+			fetchSpxExpirations(twGet),
+			fetchSpxSpot(twGet),
+			fetchTickerQuotes(twGet, [AUTO_INVEST_TICKER])
+		]);
+		state.accounts = accounts;
+		state.expirations = expirations;
+		state.spot = spot;
+
+		els.spot.textContent = spot === null ? '--' : spot.toFixed(2);
+		els.benchmark.textContent = formatPercent(tickerQuotes[AUTO_INVEST_TICKER]?.dividendYield ?? null);
+
+		if (accounts.length === 0) {
+			setBoxStatus('No open accounts found.');
+			return;
+		}
+		if (expirations.length === 0 || spot === null) {
+			setBoxStatus('SPX option chain unavailable.', true);
+			return;
+		}
+
+		populateAccounts();
+		populateExpirations();
+		showForm();
+
+		const exp = getSelectedExpiration();
+		if (exp) populateStrikeSelects(exp);
+		if (getSelectedLegs() && getQuantity() > 0) {
+			void refreshQuotes(!els.price.value);
+		} else {
+			autoSelectStrikes();
+		}
+	} catch (error) {
+		if (error instanceof TwAuthError) {
+			setBoxStatus('Session expired. Log in to my.tastytrade.com.', true);
+		} else if (isMissingReceiverError(error)) {
+			setBoxStatus('Reload the tastytrade tab and try again.', true);
+		} else {
+			setBoxStatus(error instanceof Error ? error.message : 'Failed to load SPX data.', true);
+		}
+	}
+}
+
+async function submitOrder(): Promise<void> {
+	if (!els) return;
+	const passed = await runDryRun();
+	const current = buildCurrentOrder();
+	if (!passed || !current || state.tabId === null) return;
+
+	els.submit.disabled = true;
+	renderPreviewMessage('Submitting box order...');
+	try {
+		const res = await submitBoxOrder(createTabTwPost(state.tabId), current.accountNumber, current.order);
+		const orderId = res.data?.order?.id;
+		const status = res.data?.order?.status || 'Submitted';
+		renderPreviewMessage(orderId ? `Order #${orderId} (${status})` : `Order ${status}`, 'ok');
+	} catch (error) {
+		renderPreviewMessage(error instanceof Error ? error.message : 'Order submission failed.', 'error');
+	}
+}
+
+export function initBoxTab(): void {
+	els = queryElements();
+	if (!els) return;
+	const ui = els;
+
+	ui.target.value = String(BOX_DEFAULT_TARGET_FACE);
+
+	ui.account.addEventListener('change', scheduleDryRun);
+	ui.direction.addEventListener('change', () => {
+		void refreshQuotes(true);
+	});
+	ui.target.addEventListener('input', () => {
+		window.clearTimeout(targetTimer);
+		targetTimer = window.setTimeout(autoSelectStrikes, TARGET_DEBOUNCE_MS);
+	});
+	ui.expiration.addEventListener('change', autoSelectStrikes);
+	ui.includeWeeklies.addEventListener('change', () => {
+		populateExpirations();
+		autoSelectStrikes();
+	});
+	ui.lower.addEventListener('change', () => {
+		void refreshQuotes(true);
+	});
+	ui.upper.addEventListener('change', () => {
+		void refreshQuotes(true);
+	});
+	ui.qty.addEventListener('input', () => {
+		renderSummary();
+		scheduleDryRun();
+	});
+	ui.autoStrikes.addEventListener('click', autoSelectStrikes);
+	ui.price.addEventListener('input', () => {
+		syncRateFromPrice();
+		renderSummary();
+		scheduleDryRun();
+	});
+	ui.rate.addEventListener('input', () => {
+		syncPriceFromRate();
+		renderSummary();
+		scheduleDryRun();
+	});
+	ui.tif.addEventListener('change', scheduleDryRun);
+	ui.useMid.addEventListener('click', () => {
+		if (state.pricing.mid === null) return;
+		setPrice(state.pricing.mid);
+		renderSummary();
+		scheduleDryRun();
+	});
+	ui.useNatural.addEventListener('click', () => {
+		if (state.pricing.natural === null) return;
+		setPrice(state.pricing.natural);
+		renderSummary();
+		scheduleDryRun();
+	});
+	ui.submit.addEventListener('click', () => {
+		void submitOrder();
+	});
+}

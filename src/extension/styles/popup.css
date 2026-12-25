@@ -606,3 +606,101 @@ body {
 .trade-cancel-btn:hover:not(:disabled) {
 	background-color: #361d20;
 }
+
+.tab-bar {
+	display: flex;
+	background-color: #18181b;
+	border-bottom: 1px solid #2b2b30;
+}
+
+.tab-btn {
+	flex: 1;
+	padding: 8px 10px;
+	font-size: 13px;
+	font-weight: 600;
+	color: #8e8e98;
+	background: none;
+	border: none;
+	border-bottom: 2px solid transparent;
+	cursor: pointer;
+}
+
+.tab-btn:hover {
+	color: #e4e4e7;
+}
+
+.tab-btn-active {
+	color: #f4f4f5;
+	border-bottom-color: #e8804f;
+}
+
+.box-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	background-color: #1b1b1f;
+	border: 1px solid #2b2b30;
+	border-radius: 4px;
+	padding: 10px 12px;
+}
+
+.box-market-row {
+	display: flex;
+	justify-content: space-between;
+	padding-bottom: 6px;
+	font-size: 13px;
+	color: #a1a1aa;
+	border-bottom: 1px solid #27272c;
+}
+
+.box-market-value {
+	font-variant-numeric: tabular-nums;
+	color: #f4f4f5;
+}
+
+.box-checkbox {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: #a1a1aa;
+	cursor: pointer;
+	user-select: none;
+}
+
+.box-qty-field {
+	flex: 0.6;
+}
+
+.box-full-btn {
+	width: 100%;
+}
+
+.box-summary {
+	margin-bottom: 0;
+}
+
+.box-price-shortcuts {
+	display: flex;
+	gap: 6px;
+}
+
+.box-tips {
+	font-size: 12px;
+	color: #a1a1aa;
+}
+
+.box-tips summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: #d4d4d8;
+}
+
+.box-tips ul {
+	margin-top: 6px;
+	padding-left: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	line-height: 1.35;
+}
