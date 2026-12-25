@@ -52,20 +52,64 @@ export type TickerQuotes = Record<string, TickerQuote | null>;
 
 export type TwOrderType = 'Limit' | 'Market';
 export type TwTimeInForce = 'Day' | 'GTC' | 'Ext' | 'GTC Ext';
+export type TwOrderAction = 'Buy to Open' | 'Sell to Close';
+export type TwPriceEffect = 'Debit' | 'Credit';
 
 export interface TwOrderLeg {
 	'instrument-type': 'Equity';
 	symbol: string;
 	quantity: number;
-	action: 'Buy to Open';
+	action: TwOrderAction;
 }
 
 export interface TwOrderRequest {
 	'order-type': TwOrderType;
 	'time-in-force': TwTimeInForce;
 	price?: string;
-	'price-effect': 'Debit';
+	'price-effect': TwPriceEffect;
 	legs: TwOrderLeg[];
+	source?: string;
+	'automated-source'?: boolean;
+}
+
+export interface OrderTag {
+	source: string;
+	automated: boolean;
+}
+
+export interface AutoTradeProposal {
+	action: TwOrderAction;
+	symbol: string;
+	quantity: number;
+	reason: string;
+}
+
+export interface DailyTradeRecord {
+	orderId: string;
+	accountNumber: string;
+	accountName: string;
+	symbol: string;
+	action: TwOrderAction;
+	quantity: number;
+	price: number;
+	orderType: TwOrderType;
+	timeInForce: TwTimeInForce;
+	source: 'auto' | 'manual';
+	placedAt: number;
+	date: string;
+}
+
+export interface LiveOrderItem {
+	id: string;
+	accountNumber: string;
+	accountName: string;
+	symbol: string;
+	action: string;
+	quantity: number;
+	price?: string;
+	orderType: string;
+	timeInForce: string;
+	status: string;
 }
 
 export interface TwOrderDryRunData {

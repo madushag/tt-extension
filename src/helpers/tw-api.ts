@@ -1,11 +1,27 @@
-import { MSG_TW_API_GET, MSG_TW_API_POST, TW_SITE_URL_PATTERNS } from './constants.js';
+import {
+	AUTO_INVEST_CUSHION,
+	AUTO_INVEST_TICKER,
+	AUTO_ORDER_TAG,
+	EXCESS_CASH_NOTIFY_THRESHOLD,
+	ORDER_SOURCE_PREFIX,
+	MSG_TW_API_DELETE,
+	MSG_TW_API_GET,
+	MSG_TW_API_POST,
+	NON_BLOCKING_ORDER_WARNING_CODES,
+	TW_SITE_URL_PATTERNS
+} from './constants.js';
 import type {
 	AccountExcessCash,
+	AutoTradeProposal,
+	DailyTradeRecord,
+	LiveOrderItem,
+	OrderTag,
 	TickerQuotes,
 	TwAccountSummary,
 	TwAccountsResponse,
 	TwApiGetResponse,
 	TwBalanceResponse,
+	TwOrderAction,
 	TwOrderDryRunResponse,
 	TwOrderRequest,
 	TwOrderSubmitResponse,
@@ -50,6 +66,7 @@ export class TwAuthError extends Error {
 
 export type TwGet = <T>(path: string) => Promise<T>;
 export type TwPost = <T>(path: string, body: unknown) => Promise<T>;
+export type TwDelete = <T>(path: string) => Promise<T>;
 
 export async function findTastytradeTabId(): Promise<number | null> {
 	const tabs = await chrome.tabs.query({ url: TW_SITE_URL_PATTERNS });
@@ -118,58 +135,276 @@ export function createTabTwPost(tabId: number): TwPost {
 	};
 }
 
-export function buildEquityBuyOrder(
+export function computeAutoTradeProposal(
+	account: AccountExcessCash,
+	vbilPrice: number
+): AutoTradeProposal | null {
+	if (!Number.isFinite(vbilPrice) || vbilPrice <= 0) return null;
+
+	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
+		const investable = account.excessCashBalance - AUTO_INVEST_CUSHION;
+		const quantity = Math.floor(investable / vbilPrice);
+		if (quantity <= 0) return null;
+		return {
+			action: 'Buy to Open',
+			symbol: AUTO_INVEST_TICKER,
+			quantity,
+			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${AUTO_INVEST_CUSHION} cushion)`
+		};
+	}
+
+	if (account.excessCashBalance < 0) {
+		const needed = AUTO_INVEST_CUSHION - account.excessCashBalance;
+		const quantity = Math.ceil(needed / vbilPrice);
+		if (quantity <= 0) return null;
+		return {
+			action: 'Sell to Close',
+			symbol: AUTO_INVEST_TICKER,
+			quantity,
+			reason: `Excess negative — sell to restore $${AUTO_INVEST_CUSHION} cushion`
+		};
+	}
+
+	return null;
+}
+
+export function createTabTwDelete(tabId: number): TwDelete {
+	return async <T>(path: string): Promise<T> => {
+		const response = (await chrome.tabs.sendMessage(tabId, {
+			type: MSG_TW_API_DELETE,
+			path
+		})) as TwApiGetResponse | undefined;
+
+		if (!response) {
+			throw new Error('No response from tastytrade tab');
+		}
+
+		if (response.status === 401 || response.status === 403) {
+			throw new TwAuthError(`HTTP ${response.status}`);
+		}
+
+		if (!response.ok) {
+			throw new Error(extractApiErrorMessage(response));
+		}
+
+		return response.body as T;
+	};
+}
+
+export function isUsMarketHours(now = new Date()): boolean {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone: 'America/New_York',
+		weekday: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false
+	}).formatToParts(now);
+
+	const weekday = parts.find((p) => p.type === 'weekday')?.value;
+	if (!weekday || weekday === 'Sat' || weekday === 'Sun') return false;
+
+	const hour = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10);
+	const minute = Number.parseInt(parts.find((p) => p.type === 'minute')?.value ?? '0', 10);
+	const minutesSinceMidnight = hour * 60 + minute;
+	return minutesSinceMidnight >= 9 * 60 + 30 && minutesSinceMidnight < 16 * 60;
+}
+
+export function getTodayDateKey(now = new Date()): string {
+	return now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+}
+
+interface TwRawOrder {
+	id?: string | number;
+	'order-type'?: string;
+	'time-in-force'?: string;
+	price?: string;
+	status?: string;
+	source?: string;
+	'received-at'?: string;
+	'updated-at'?: string;
+	legs?: Array<{
+		symbol?: string;
+		action?: string;
+		quantity?: number | string;
+		fills?: Array<{
+			'fill-price'?: string;
+			'filled-at'?: string;
+		}>;
+	}>;
+}
+
+interface TwLiveOrdersResponse {
+	data?: {
+		items?: TwRawOrder[];
+	};
+}
+
+const PENDING_STATUSES = new Set(['Received', 'Routed', 'In Flight', 'Live', 'Contingent']);
+
+export async function fetchTodayFilledOrders(
+	twGet: TwGet,
+	accounts: AccountExcessCash[]
+): Promise<DailyTradeRecord[]> {
+	const today = getTodayDateKey();
+
+	const perAccount = await Promise.all(
+		accounts.map(async (account) => {
+			try {
+				const payload = await twGet<TwLiveOrdersResponse>(
+					`/accounts/${encodeURIComponent(account.accountNumber)}/orders?start-date=${encodeURIComponent(today)}&status[]=Filled`
+				);
+				const items: DailyTradeRecord[] = [];
+				for (const raw of payload.data?.items ?? []) {
+					if (!raw.id || raw.status !== 'Filled') continue;
+					const source = raw.source;
+					if (!source?.startsWith(ORDER_SOURCE_PREFIX)) continue;
+					const id = String(raw.id);
+					const leg = raw.legs?.[0];
+					if (!leg?.symbol) continue;
+					const qty = typeof leg.quantity === 'number' ? leg.quantity : Number.parseFloat(leg.quantity ?? '0');
+					const fill = leg.fills?.[0];
+					const priceStr = fill?.['fill-price'] ?? raw.price ?? '0';
+					const price = Number.parseFloat(priceStr);
+					const timeStr = fill?.['filled-at'] ?? raw['updated-at'] ?? raw['received-at'];
+					const placedAt = timeStr ? Date.parse(timeStr) : Date.now();
+					items.push({
+						orderId: id,
+						accountNumber: account.accountNumber,
+						accountName: account.accountName,
+						symbol: leg.symbol,
+						action: (leg.action as TwOrderAction) || 'Buy to Open',
+						quantity: Number.isFinite(qty) ? qty : 0,
+						price: Number.isFinite(price) ? price : 0,
+						orderType: (raw['order-type'] as TwOrderType) || 'Limit',
+						timeInForce: (raw['time-in-force'] as TwTimeInForce) || 'Day',
+						source: source === AUTO_ORDER_TAG.source ? 'auto' : 'manual',
+						placedAt: Number.isFinite(placedAt) ? placedAt : Date.now(),
+						date: today
+					});
+				}
+				return items;
+			} catch {
+				return [];
+			}
+		})
+	);
+	return perAccount.flat().sort((a, b) => b.placedAt - a.placedAt);
+}
+
+export async function fetchAllLiveOrders(
+	twGet: TwGet,
+	accounts: AccountExcessCash[]
+): Promise<LiveOrderItem[]> {
+	const perAccount = await Promise.all(
+		accounts.map(async (account) => {
+			try {
+				const payload = await twGet<TwLiveOrdersResponse>(
+					`/accounts/${encodeURIComponent(account.accountNumber)}/orders/live`
+				);
+				const items: LiveOrderItem[] = [];
+				for (const raw of payload.data?.items ?? []) {
+					if (!raw.id || !raw.status || !PENDING_STATUSES.has(raw.status)) continue;
+					const leg = raw.legs?.[0];
+					if (!leg?.symbol) continue;
+					const qty = typeof leg.quantity === 'number' ? leg.quantity : Number.parseFloat(leg.quantity ?? '0');
+					items.push({
+						id: String(raw.id),
+						accountNumber: account.accountNumber,
+						accountName: account.accountName,
+						symbol: leg.symbol,
+						action: leg.action || 'Order',
+						quantity: Number.isFinite(qty) ? qty : 0,
+						price: raw.price,
+						orderType: raw['order-type'] || 'Limit',
+						timeInForce: raw['time-in-force'] || 'Day',
+						status: raw.status
+					});
+				}
+				return items;
+			} catch {
+				return [];
+			}
+		})
+	);
+	return perAccount.flat();
+}
+
+export async function cancelOrder(
+	twDelete: TwDelete,
+	accountNumber: string,
+	orderId: string
+): Promise<void> {
+	await twDelete(`/accounts/${encodeURIComponent(accountNumber)}/orders/${encodeURIComponent(orderId)}`);
+}
+
+export function hasBlockingWarnings(result: TwOrderDryRunResponse): boolean {
+	return (result.data?.warnings ?? []).some(
+		(w) => !w.code || !NON_BLOCKING_ORDER_WARNING_CODES.has(w.code)
+	);
+}
+
+export function buildEquityOrder(
 	symbol: string,
 	quantity: number,
+	action: TwOrderAction,
 	orderType: TwOrderType,
 	timeInForce: TwTimeInForce,
-	price?: number
+	price?: number,
+	tag?: OrderTag
 ): TwOrderRequest {
 	const order: TwOrderRequest = {
 		'order-type': orderType,
 		'time-in-force': timeInForce,
-		'price-effect': 'Debit',
+		'price-effect': action === 'Buy to Open' ? 'Debit' : 'Credit',
 		legs: [
 			{
 				'instrument-type': 'Equity',
 				symbol,
 				quantity,
-				action: 'Buy to Open'
+				action
 			}
 		]
 	};
 	if (orderType === 'Limit' && price !== undefined) {
 		order.price = price.toFixed(2);
 	}
+	if (tag) {
+		order.source = tag.source;
+		order['automated-source'] = tag.automated;
+	}
 	return order;
 }
 
-export async function dryRunEquityBuyOrder(
+export async function dryRunEquityOrder(
 	twPost: TwPost,
 	accountNumber: string,
 	symbol: string,
 	quantity: number,
+	action: TwOrderAction,
 	orderType: TwOrderType,
 	timeInForce: TwTimeInForce,
-	price?: number
+	price?: number,
+	tag?: OrderTag
 ): Promise<TwOrderDryRunResponse> {
-	const order = buildEquityBuyOrder(symbol, quantity, orderType, timeInForce, price);
+	const order = buildEquityOrder(symbol, quantity, action, orderType, timeInForce, price, tag);
 	return twPost<TwOrderDryRunResponse>(
 		`/accounts/${encodeURIComponent(accountNumber)}/orders/dry-run`,
 		order
 	);
 }
 
-export async function submitEquityBuyOrder(
+export async function submitEquityOrder(
 	twPost: TwPost,
 	accountNumber: string,
 	symbol: string,
 	quantity: number,
+	action: TwOrderAction,
 	orderType: TwOrderType,
 	timeInForce: TwTimeInForce,
-	price?: number
+	price?: number,
+	tag?: OrderTag
 ): Promise<TwOrderSubmitResponse> {
-	const order = buildEquityBuyOrder(symbol, quantity, orderType, timeInForce, price);
+	const order = buildEquityOrder(symbol, quantity, action, orderType, timeInForce, price, tag);
 	return twPost<TwOrderSubmitResponse>(
 		`/accounts/${encodeURIComponent(accountNumber)}/orders`,
 		order

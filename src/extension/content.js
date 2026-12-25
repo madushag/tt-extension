@@ -3,11 +3,13 @@
 	const TW_API_BASE_URL = 'https://api.tastytrade.com';
 	const MSG_TW_API_GET = 'TW_API_GET';
 	const MSG_TW_API_POST = 'TW_API_POST';
+	const MSG_TW_API_DELETE = 'TW_API_DELETE';
 
 	chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 		const isGet = request?.type === MSG_TW_API_GET;
 		const isPost = request?.type === MSG_TW_API_POST;
-		if (!isGet && !isPost) return false;
+		const isDelete = request?.type === MSG_TW_API_DELETE;
+		if (!isGet && !isPost && !isDelete) return false;
 
 		const path = request.path;
 		if (typeof path !== 'string' || !path.startsWith('/')) {
@@ -16,7 +18,7 @@
 		}
 
 		const init = {
-			method: isPost ? 'POST' : 'GET',
+			method: isPost ? 'POST' : isDelete ? 'DELETE' : 'GET',
 			credentials: 'include',
 			headers: {
 				Accept: 'application/json',

@@ -1,26 +1,58 @@
 import {
 	ACCOUNT_ORDER_STORAGE_KEY,
-	NON_BLOCKING_ORDER_WARNING_CODES,
+	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
+	AUTO_INVEST_CUSHION,
+	AUTO_INVEST_TICKER,
+	MANUAL_ORDER_TAG,
+	MSG_AUTO_TRADE_EXECUTED,
 	TARGET_TICKERS
 } from './helpers/constants.js';
 import {
+	cancelOrder,
+	computeAutoTradeProposal,
+	createTabTwDelete,
 	createTabTwGet,
 	createTabTwPost,
-	dryRunEquityBuyOrder,
+	dryRunEquityOrder,
 	fetchAllAccountExcessCash,
+	fetchAllLiveOrders,
 	fetchSingleAccountExcessCash,
 	fetchTickerQuotes,
+	fetchTodayFilledOrders,
 	findTastytradeTabId,
-	submitEquityBuyOrder,
+	hasBlockingWarnings,
+	submitEquityOrder,
 	TwAuthError
 } from './helpers/tw-api.js';
 import type {
 	AccountExcessCash,
+	DailyTradeRecord,
+	LiveOrderItem,
 	TickerQuote,
 	TickerQuotes,
+	TwOrderAction,
 	TwOrderType,
 	TwTimeInForce
 } from './types/tw.js';
+
+type AutoInvestMap = Record<string, boolean>;
+
+const cardRefreshers = new Map<string, () => void>();
+
+async function getAutoInvestAccounts(): Promise<AutoInvestMap> {
+	const result = await chrome.storage.sync.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
+	return (result[AUTO_INVEST_ACCOUNTS_STORAGE_KEY] as AutoInvestMap | undefined) ?? {};
+}
+
+async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Promise<void> {
+	const current = await getAutoInvestAccounts();
+	if (enabled) {
+		current[accountNumber] = true;
+	} else {
+		delete current[accountNumber];
+	}
+	await chrome.storage.sync.set({ [AUTO_INVEST_ACCOUNTS_STORAGE_KEY]: current });
+}
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
 	style: 'currency',
@@ -157,12 +189,17 @@ function createOrderDetailRow(
 function renderOrderPanel(
 	account: AccountExcessCash,
 	symbol: string,
+	action: TwOrderAction,
 	defaultQty: number,
 	quote: TickerQuote,
 	tabId: number,
 	onClose: () => void,
 	onOrderSubmitted: () => void
 ): HTMLDivElement {
+	const isBuy = action === 'Buy to Open';
+	const sideLabel = isBuy ? 'BUY STOCK' : 'SELL STOCK';
+	const effectTag = isBuy ? 'db' : 'cr';
+
 	const panel = document.createElement('div');
 	panel.className = 'order-panel';
 
@@ -170,8 +207,8 @@ function renderOrderPanel(
 	header.className = 'order-panel-header';
 	const headerPrefix = document.createTextNode('Confirm ');
 	const headerAccent = document.createElement('span');
-	headerAccent.className = 'order-header-accent';
-	headerAccent.textContent = `${defaultQty} ${symbol} BUY STOCK`;
+	headerAccent.className = isBuy ? 'order-header-accent' : 'order-header-accent-sell';
+	headerAccent.textContent = `${defaultQty} ${symbol} ${sideLabel}`;
 	header.appendChild(headerPrefix);
 	header.appendChild(headerAccent);
 	panel.appendChild(header);
@@ -369,7 +406,7 @@ function renderOrderPanel(
 			return false;
 		}
 
-		headerAccent.textContent = `${qty} ${symbol} BUY STOCK`;
+		headerAccent.textContent = `${qty} ${symbol} ${sideLabel}`;
 		if (previewEl.childElementCount === 0) {
 			previewEl.className = 'order-preview';
 			previewEl.textContent = 'Validating order (dry-run)...';
@@ -378,22 +415,22 @@ function renderOrderPanel(
 		}
 
 		try {
-			const result = await dryRunEquityBuyOrder(
+			const result = await dryRunEquityOrder(
 				twPost,
 				account.accountNumber,
 				symbol,
 				qty,
+				action,
 				orderType,
 				timeInForce,
-				price
+				price,
+				MANUAL_ORDER_TAG
 			);
 			const bpRaw = result.data?.['buying-power-effect']?.['change-in-buying-power'];
 			const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
 			const rawWarnings = result.data?.warnings ?? [];
 			const warnings = rawWarnings.map((w) => w.message).filter((m): m is string => Boolean(m));
-			const hasBlockingWarning = rawWarnings.some(
-				(w) => !w.code || !NON_BLOCKING_ORDER_WARNING_CODES.has(w.code)
-			);
+			const hasBlockingWarning = hasBlockingWarnings(result);
 
 			const estUnitPrice = price ?? quote.price;
 			const tradeCost = qty * estUnitPrice;
@@ -409,11 +446,11 @@ function renderOrderPanel(
 				createOrderDetailRow('Type', orderType === 'Limit' && price ? `Limit @ ${formatCurrency(price)}` : 'Market')
 			);
 			details.appendChild(createOrderDetailRow('Time in Force', timeInForce));
-			details.appendChild(createOrderDetailRow('Estimated Trade Cost', formatCurrency(tradeCost), 'db'));
+			details.appendChild(createOrderDetailRow('Estimated Trade Cost', formatCurrency(tradeCost), effectTag));
 			if (feesRaw !== undefined) {
 				details.appendChild(createOrderDetailRow('Est. Fees', formatCurrency(Number.isFinite(fees) ? fees : 0), 'db'));
 			}
-			details.appendChild(createOrderDetailRow('Estimated Total', formatCurrency(totalCost), 'db'));
+			details.appendChild(createOrderDetailRow('Estimated Total', formatCurrency(totalCost), effectTag));
 
 			if (bpRaw !== undefined) {
 				const bpNum = Math.abs(Number.parseFloat(bpRaw));
@@ -484,19 +521,21 @@ function renderOrderPanel(
 		previewEl.textContent = 'Submitting trade...';
 
 		try {
-			const res = await submitEquityBuyOrder(
+			const res = await submitEquityOrder(
 				twPost,
 				account.accountNumber,
 				symbol,
 				validatedQty,
+				action,
 				validatedOrderType,
 				validatedTif,
-				validatedPrice
+				validatedPrice,
+				MANUAL_ORDER_TAG
 			);
-			const orderId = res.data?.order?.id;
+			const orderId = res.data?.order?.id ? String(res.data.order.id) : `manual-${Date.now()}`;
 			const status = res.data?.order?.status || 'Submitted';
 			previewEl.className = 'order-preview order-preview-ok';
-			previewEl.textContent = orderId ? `Order #${orderId} (${status})` : `Order ${status}`;
+			previewEl.textContent = `Order #${orderId} (${status})`;
 			window.setTimeout(onOrderSubmitted, 1500);
 		} catch (error) {
 			previewEl.className = 'order-preview order-preview-error';
@@ -512,6 +551,9 @@ function renderAccountCard(
 	account: AccountExcessCash,
 	listEl: HTMLElement,
 	quotes: TickerQuotes,
+	autoInvestMap: AutoInvestMap,
+	liveOrders: LiveOrderItem[],
+	dailyTrades: DailyTradeRecord[],
 	tabId: number
 ): HTMLDivElement {
 	const card = document.createElement('div');
@@ -571,7 +613,122 @@ function renderAccountCard(
 	const orderContainer = document.createElement('div');
 	orderContainer.className = 'order-container';
 
-	if (account.excessCashBalance > 0) {
+	const refreshThisCard = (): void => {
+		void (async () => {
+			try {
+				const twGet = createTabTwGet(tabId);
+				const [updated, latestAutoInvest] = await Promise.all([
+					fetchSingleAccountExcessCash(twGet, account.accountNumber, account.accountName),
+					getAutoInvestAccounts()
+				]);
+				const [latestLiveOrders, latestFilledTrades] = await Promise.all([
+					fetchAllLiveOrders(twGet, [updated]),
+					fetchTodayFilledOrders(twGet, [updated])
+				]);
+				const updatedCard = renderAccountCard(
+					updated,
+					listEl,
+					quotes,
+					latestAutoInvest,
+					latestLiveOrders,
+					latestFilledTrades,
+					tabId
+				);
+				card.replaceWith(updatedCard);
+			} catch {
+				// Keep existing card if single-account refresh fails
+			}
+		})();
+	};
+
+	cardRefreshers.set(account.accountNumber, refreshThisCard);
+
+	const openOrderPanel = (
+		symbol: string,
+		action: TwOrderAction,
+		qty: number,
+		quote: TickerQuote
+	): void => {
+		orderContainer.innerHTML = '';
+		orderContainer.appendChild(
+			renderOrderPanel(
+				account,
+				symbol,
+				action,
+				qty,
+				quote,
+				tabId,
+				() => {
+					orderContainer.innerHTML = '';
+				},
+				refreshThisCard
+			)
+		);
+	};
+
+	const autoInvestRow = document.createElement('div');
+	autoInvestRow.className = 'auto-invest-row';
+
+	const autoLabel = document.createElement('label');
+	autoLabel.className = 'auto-invest-toggle';
+	const autoCheckbox = document.createElement('input');
+	autoCheckbox.type = 'checkbox';
+	autoCheckbox.checked = Boolean(autoInvestMap[account.accountNumber]);
+	const autoText = document.createElement('span');
+	autoText.textContent = 'Auto-Invest VBIL ($500 cushion)';
+	autoLabel.appendChild(autoCheckbox);
+	autoLabel.appendChild(autoText);
+	autoInvestRow.appendChild(autoLabel);
+	card.appendChild(autoInvestRow);
+
+	const proposalContainer = document.createElement('div');
+	proposalContainer.className = 'auto-proposal-container';
+	card.appendChild(proposalContainer);
+
+	const renderAutoProposal = (enabled: boolean): void => {
+		proposalContainer.innerHTML = '';
+		if (!enabled) return;
+		const vbilQuote = quotes[AUTO_INVEST_TICKER];
+		if (!vbilQuote) return;
+		const proposal = computeAutoTradeProposal(account, vbilQuote.price);
+		if (!proposal) return;
+
+		const banner = document.createElement('div');
+		banner.className =
+			proposal.action === 'Buy to Open'
+				? 'auto-proposal auto-proposal-buy'
+				: 'auto-proposal auto-proposal-sell';
+
+		const info = document.createElement('span');
+		info.className = 'auto-proposal-text';
+		info.textContent = proposal.reason;
+
+		const reviewBtn = document.createElement('button');
+		reviewBtn.type = 'button';
+		reviewBtn.className = 'buy-btn';
+		const verb = proposal.action === 'Buy to Open' ? 'Buy' : 'Sell';
+		reviewBtn.textContent = `Review ${verb} ${proposal.quantity}`;
+		reviewBtn.addEventListener('click', (event) => {
+			event.stopPropagation();
+			openOrderPanel(proposal.symbol, proposal.action, proposal.quantity, vbilQuote);
+		});
+
+		banner.appendChild(info);
+		banner.appendChild(reviewBtn);
+		proposalContainer.appendChild(banner);
+	};
+
+	renderAutoProposal(autoCheckbox.checked);
+
+	autoCheckbox.addEventListener('change', () => {
+		const enabled = autoCheckbox.checked;
+		autoInvestMap[account.accountNumber] = enabled;
+		void setAutoInvestAccount(account.accountNumber, enabled);
+		renderAutoProposal(enabled);
+	});
+
+	const investableCash = account.excessCashBalance - AUTO_INVEST_CUSHION;
+	if (investableCash > 0) {
 		const sharesSection = document.createElement('div');
 		sharesSection.className = 'shares-section';
 
@@ -589,7 +746,7 @@ function renderAccountCard(
 
 			const valueEl = document.createElement('span');
 			valueEl.className = 'share-value';
-			const shares = price ? Math.round(account.excessCashBalance / price) : 0;
+			const shares = price ? Math.floor(investableCash / price) : 0;
 			if (price) {
 				valueEl.textContent = `${shares.toLocaleString()} ${shares === 1 ? 'share' : 'shares'}`;
 			} else {
@@ -604,34 +761,7 @@ function renderAccountCard(
 				buyBtn.textContent = 'Buy';
 				buyBtn.addEventListener('click', (event) => {
 					event.stopPropagation();
-					orderContainer.innerHTML = '';
-					orderContainer.appendChild(
-						renderOrderPanel(
-							account,
-							ticker,
-							shares,
-							quote,
-							tabId,
-							() => {
-								orderContainer.innerHTML = '';
-							},
-							() => {
-								void (async () => {
-									try {
-										const updated = await fetchSingleAccountExcessCash(
-											createTabTwGet(tabId),
-											account.accountNumber,
-											account.accountName
-										);
-										const updatedCard = renderAccountCard(updated, listEl, quotes, tabId);
-										card.replaceWith(updatedCard);
-									} catch {
-										// Keep existing card if single-account refresh fails
-									}
-								})();
-							}
-						)
-					);
+					openOrderPanel(ticker, 'Buy to Open', shares, quote);
 				});
 				rightGroup.appendChild(buyBtn);
 			}
@@ -655,6 +785,113 @@ function renderAccountCard(
 
 	card.appendChild(orderContainer);
 
+	if (liveOrders.length > 0 || dailyTrades.length > 0) {
+		const tradesBlock = document.createElement('div');
+		tradesBlock.className = 'account-trades';
+
+		if (liveOrders.length > 0) {
+			const heading = document.createElement('div');
+			heading.className = 'account-trades-heading';
+			heading.textContent = `Pending Orders (${liveOrders.length})`;
+			tradesBlock.appendChild(heading);
+
+			const twDelete = createTabTwDelete(tabId);
+			for (const order of liveOrders) {
+				const item = document.createElement('div');
+				item.className = 'trade-item';
+
+				const info = document.createElement('div');
+				info.className = 'trade-item-info';
+
+				const top = document.createElement('div');
+				top.className = 'trade-item-title';
+				const pricePart = order.price ? ` @ $${Number.parseFloat(order.price).toFixed(2)}` : '';
+				top.textContent = `${order.action} ${order.quantity} ${order.symbol}${pricePart}`;
+
+				const sub = document.createElement('div');
+				sub.className = 'trade-item-sub';
+				sub.textContent = `${order.status} · #${order.id}`;
+
+				info.appendChild(top);
+				info.appendChild(sub);
+
+				const cancelBtn = document.createElement('button');
+				cancelBtn.type = 'button';
+				cancelBtn.className = 'trade-action-btn trade-cancel-btn';
+				cancelBtn.textContent = 'Cancel';
+				cancelBtn.addEventListener('click', async (event) => {
+					event.stopPropagation();
+					cancelBtn.disabled = true;
+					cancelBtn.textContent = 'Cancelling...';
+					try {
+						await cancelOrder(twDelete, order.accountNumber, order.id);
+						refreshThisCard();
+					} catch (error) {
+						cancelBtn.disabled = false;
+						cancelBtn.textContent = 'Cancel';
+						sub.textContent = error instanceof Error ? error.message : 'Cancel failed';
+					}
+				});
+
+				item.appendChild(info);
+				item.appendChild(cancelBtn);
+				tradesBlock.appendChild(item);
+			}
+		}
+
+		if (dailyTrades.length > 0) {
+			const heading = document.createElement('div');
+			heading.className = 'account-trades-heading';
+			heading.textContent = `Today's Trades (${dailyTrades.length})`;
+			tradesBlock.appendChild(heading);
+
+			for (const trade of dailyTrades) {
+				const item = document.createElement('div');
+				item.className = 'trade-item';
+
+				const info = document.createElement('div');
+				info.className = 'trade-item-info';
+
+				const top = document.createElement('div');
+				top.className = 'trade-item-title';
+				const verb = trade.action === 'Buy to Open' ? 'Bought' : 'Sold';
+				top.textContent = `${verb} ${trade.quantity} ${trade.symbol} @ ${formatCurrency(trade.price)}`;
+
+				const sub = document.createElement('div');
+				sub.className = 'trade-item-sub';
+				const timeStr = new Date(trade.placedAt).toLocaleTimeString();
+				sub.textContent = `${trade.source} · ${timeStr}`;
+
+				info.appendChild(top);
+				info.appendChild(sub);
+
+				const reverseBtn = document.createElement('button');
+				reverseBtn.type = 'button';
+				reverseBtn.className = 'trade-action-btn';
+				reverseBtn.textContent = 'Reverse';
+				reverseBtn.addEventListener('click', (event) => {
+					event.stopPropagation();
+					const oppositeAction: TwOrderAction =
+						trade.action === 'Buy to Open' ? 'Sell to Close' : 'Buy to Open';
+					const quote: TickerQuote = quotes[trade.symbol] ?? {
+						price: trade.price,
+						bid: null,
+						mid: null,
+						ask: null,
+						dividendYield: null
+					};
+					openOrderPanel(trade.symbol, oppositeAction, trade.quantity, quote);
+				});
+
+				item.appendChild(info);
+				item.appendChild(reverseBtn);
+				tradesBlock.appendChild(item);
+			}
+		}
+
+		card.appendChild(tradesBlock);
+	}
+
 	return card;
 }
 
@@ -671,6 +908,9 @@ function setStatus(message: string, isError = false): void {
 function renderAccounts(
 	accounts: AccountExcessCash[],
 	quotes: TickerQuotes,
+	autoInvestMap: AutoInvestMap,
+	liveOrders: LiveOrderItem[],
+	dailyTrades: DailyTradeRecord[],
 	tabId: number,
 	updatedAt: number
 ): void {
@@ -687,8 +927,13 @@ function renderAccounts(
 
 	statusEl.classList.add('hidden');
 	listEl.innerHTML = '';
+	cardRefreshers.clear();
 	for (const account of sortAccountsBySavedOrder(accounts)) {
-		listEl.appendChild(renderAccountCard(account, listEl, quotes, tabId));
+		const acctLive = liveOrders.filter((o) => o.accountNumber === account.accountNumber);
+		const acctTrades = dailyTrades.filter((t) => t.accountNumber === account.accountNumber);
+		listEl.appendChild(
+			renderAccountCard(account, listEl, quotes, autoInvestMap, acctLive, acctTrades, tabId)
+		);
 	}
 
 	updatedEl.textContent = `Updated ${new Date(updatedAt).toLocaleTimeString()}`;
@@ -713,11 +958,16 @@ async function loadBalances(): Promise<void> {
 		}
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, quotes] = await Promise.all([
+		const [accounts, quotes, autoInvestMap] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
-			fetchTickerQuotes(twGet, TARGET_TICKERS)
+			fetchTickerQuotes(twGet, TARGET_TICKERS),
+			getAutoInvestAccounts()
 		]);
-		renderAccounts(accounts, quotes, tabId, Date.now());
+		const [liveOrders, filledTrades] = await Promise.all([
+			fetchAllLiveOrders(twGet, accounts),
+			fetchTodayFilledOrders(twGet, accounts)
+		]);
+		renderAccounts(accounts, quotes, autoInvestMap, liveOrders, filledTrades, tabId, Date.now());
 	} catch (error) {
 		if (updatedEl) updatedEl.textContent = '';
 		if (error instanceof TwAuthError) {
@@ -740,6 +990,19 @@ document.addEventListener('DOMContentLoaded', () => {
 	const refreshBtn = document.getElementById('refresh-btn');
 	refreshBtn?.addEventListener('click', () => {
 		void loadBalances();
+	});
+	chrome.runtime.onMessage.addListener((message) => {
+		if (message?.type === MSG_AUTO_TRADE_EXECUTED) {
+			const accountNumber = typeof message.accountNumber === 'string' ? message.accountNumber : '';
+			const refreshCard = cardRefreshers.get(accountNumber);
+			window.setTimeout(() => {
+				if (refreshCard) {
+					refreshCard();
+				} else {
+					void loadBalances();
+				}
+			}, 1500);
+		}
 	});
 	void loadBalances();
 });

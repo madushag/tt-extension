@@ -232,6 +232,54 @@ body {
 	color: #ef4444;
 }
 
+.order-header-accent-sell {
+	color: #34c759;
+}
+
+.auto-invest-row {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px dashed #2c2c33;
+}
+
+.auto-invest-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: #a1a1aa;
+	cursor: pointer;
+	user-select: none;
+}
+
+.auto-proposal {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 6px;
+	padding: 6px 8px;
+	font-size: 12px;
+	border: 1px solid;
+	border-radius: 3px;
+}
+
+.auto-proposal-buy {
+	color: #e4e4e7;
+	background-color: #142319;
+	border-color: #1f4d2c;
+}
+
+.auto-proposal-sell {
+	color: #f87171;
+	background-color: #261618;
+	border-color: #5c2328;
+}
+
+.auto-proposal-text {
+	flex: 1;
+}
+
 .order-details {
 	display: flex;
 	flex-direction: column;
@@ -481,4 +529,80 @@ body {
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 	color: #71717a;
+}
+
+.account-trades {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid #2b2b30;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.account-trades-heading {
+	font-size: 12px;
+	font-weight: 600;
+	color: #a1a1aa;
+}
+
+.trade-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 8px;
+	background-color: #16161a;
+	border: 1px solid #2b2b30;
+	border-radius: 4px;
+}
+
+.trade-item-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.trade-item-title {
+	font-size: 13px;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	color: #f4f4f5;
+}
+
+.trade-item-sub {
+	font-size: 11px;
+	color: #8e8e98;
+}
+
+.trade-action-btn {
+	padding: 4px 8px;
+	font-size: 12px;
+	font-weight: 500;
+	color: #e4e4e7;
+	background-color: #26262b;
+	border: 1px solid #3c3c44;
+	border-radius: 3px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.trade-action-btn:hover:not(:disabled) {
+	background-color: #323239;
+}
+
+.trade-action-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.trade-cancel-btn {
+	color: #f87171;
+	background-color: #261618;
+	border-color: #5c2328;
+}
+
+.trade-cancel-btn:hover:not(:disabled) {
+	background-color: #361d20;
 }
