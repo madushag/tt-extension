@@ -12,6 +12,7 @@ import {
 	MIN_CHECK_INTERVAL_SECONDS,
 	MSG_AUTO_TRADE_EXECUTED,
 	MSG_CLEAR_LOCAL_DATA,
+	MSG_GRANT_PRIVACY_CONSENT,
 	MSG_MODULE_SHOWN,
 	MSG_RESOLVE_UNCERTAIN_ORDER,
 	MSG_SET_AUTO_INVEST,
@@ -20,6 +21,15 @@ import {
 	TW_SITE_ORIGIN,
 	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
+import { hasPrivacyConsent } from './helpers/privacy.js';
+import {
+	decodeStorageValue,
+	getAccountOrder,
+	getAccountTickers as readAccountTickers,
+	getAutoInvestAccounts as readAutoInvestAccounts,
+	getUncertainOrders,
+	localSet
+} from './helpers/secure-storage.js';
 import { getAutoInvestSettings, normalizeAutoInvestSettings, saveAutoInvestSettings } from './helpers/settings.js';
 import {
 	cancelOrder,
@@ -92,19 +102,17 @@ function isSameRecord(a: Record<string, unknown>, b: Record<string, unknown>): b
 }
 
 async function getAccountTickers(): Promise<AccountTickerMap> {
-	const result = await chrome.storage.local.get(ACCOUNT_TICKER_STORAGE_KEY);
-	return (result[ACCOUNT_TICKER_STORAGE_KEY] as AccountTickerMap | undefined) ?? {};
+	return readAccountTickers();
 }
 
 async function setAccountTicker(accountNumber: string, ticker: string): Promise<void> {
 	const current = await getAccountTickers();
 	current[accountNumber] = ticker;
-	await chrome.storage.local.set({ [ACCOUNT_TICKER_STORAGE_KEY]: current });
+	await localSet(ACCOUNT_TICKER_STORAGE_KEY, current);
 }
 
 async function getAutoInvestAccounts(): Promise<AutoInvestMap> {
-	const result = await chrome.storage.local.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
-	return (result[AUTO_INVEST_ACCOUNTS_STORAGE_KEY] as AutoInvestMap | undefined) ?? {};
+	return readAutoInvestAccounts();
 }
 
 async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Promise<void> {
@@ -122,6 +130,52 @@ async function stopAllAutoInvest(): Promise<string> {
 		| undefined;
 	if (!response?.ok) throw new Error(response?.error || 'Failed to stop Auto-Invest');
 	return response.message || 'Auto-Invest stopped. Orders already sent to the broker are not cancelled.';
+}
+
+function confirmPrivacyDisclosure(): Promise<boolean> {
+	const dialog = document.getElementById('privacy-dialog') as HTMLDialogElement | null;
+	const ackEl = document.getElementById('privacy-dialog-ack') as HTMLInputElement | null;
+	const confirmBtn = document.getElementById('privacy-dialog-confirm') as HTMLButtonElement | null;
+	if (!dialog || !ackEl || !confirmBtn) return Promise.resolve(false);
+
+	ackEl.checked = false;
+	confirmBtn.disabled = true;
+	dialog.returnValue = '';
+
+	return new Promise((resolve) => {
+		const onAckChange = (): void => {
+			confirmBtn.disabled = !ackEl.checked;
+		};
+		ackEl.addEventListener('change', onAckChange);
+		dialog.addEventListener(
+			'close',
+			() => {
+				ackEl.removeEventListener('change', onAckChange);
+				const confirmed = dialog.returnValue === 'accept' && ackEl.checked;
+				dialog.returnValue = '';
+				resolve(confirmed);
+			},
+			{ once: true }
+		);
+		dialog.showModal();
+	});
+}
+
+async function ensurePrivacyConsent(): Promise<boolean> {
+	if (await hasPrivacyConsent()) return true;
+	const accepted = await confirmPrivacyDisclosure();
+	if (!accepted) {
+		setStatus('Review and accept the privacy disclosure to load brokerage data.');
+		return false;
+	}
+	const response = (await chrome.runtime.sendMessage({ type: MSG_GRANT_PRIVACY_CONSENT })) as
+		| { ok?: boolean; error?: string }
+		| undefined;
+	if (!response?.ok) {
+		setStatus(response?.error || 'Failed to save privacy consent.', true);
+		return false;
+	}
+	return true;
 }
 
 function confirmAutoInvest(account: AccountExcessCash): Promise<boolean> {
@@ -197,9 +251,7 @@ function getSavedAccountOrder(): string[] {
 
 async function loadSavedAccountOrder(): Promise<void> {
 	try {
-		const result = await chrome.storage.local.get(ACCOUNT_ORDER_STORAGE_KEY);
-		const stored = result[ACCOUNT_ORDER_STORAGE_KEY];
-		savedAccountOrder = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+		savedAccountOrder = await getAccountOrder();
 	} catch {
 		savedAccountOrder = [];
 	}
@@ -209,7 +261,7 @@ function saveAccountOrder(listEl: HTMLElement): void {
 	savedAccountOrder = Array.from(listEl.querySelectorAll<HTMLElement>('.account-card'))
 		.map((card) => card.dataset.accountNumber)
 		.filter((id): id is string => Boolean(id));
-	void chrome.storage.local.set({ [ACCOUNT_ORDER_STORAGE_KEY]: savedAccountOrder }).catch(() => {
+	void localSet(ACCOUNT_ORDER_STORAGE_KEY, savedAccountOrder).catch(() => {
 		// Ignore storage errors
 	});
 }
@@ -653,8 +705,7 @@ function renderOrderPanel(
 		previewEl.textContent = `Submitting ${snapshot.qty} ${symbol}...`;
 
 		try {
-			const stored = await chrome.storage.local.get(UNCERTAIN_ORDERS_STORAGE_KEY);
-			const uncertain = (stored[UNCERTAIN_ORDERS_STORAGE_KEY] as Record<string, UncertainOrderRecord> | undefined) ?? {};
+			const uncertain = await getUncertainOrders<UncertainOrderRecord>();
 			if (uncertain[account.accountNumber]) {
 				previewEl.className = 'order-preview order-preview-error';
 				previewEl.textContent = 'An unconfirmed order is still open for this account. Reconcile it before submitting again.';
@@ -691,20 +742,18 @@ function renderOrderPanel(
 			);
 			const confirmed = parseConfirmedSubmit(res);
 			if (!confirmed) {
-				await chrome.storage.local.set({
-					[UNCERTAIN_ORDERS_STORAGE_KEY]: {
-						...uncertain,
-						[account.accountNumber]: {
-							accountNumber: account.accountNumber,
-							symbol,
-							action,
-							quantity: snapshot.qty,
-							limitPrice: snapshot.price,
-							source: MANUAL_ORDER_TAG.source,
-							recordedAt: Date.now(),
-							reason: 'Broker response did not include a confirmed order ID and status'
-						} satisfies UncertainOrderRecord
-					}
+				await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, {
+					...uncertain,
+					[account.accountNumber]: {
+						accountNumber: account.accountNumber,
+						symbol,
+						action,
+						quantity: snapshot.qty,
+						limitPrice: snapshot.price,
+						source: MANUAL_ORDER_TAG.source,
+						recordedAt: Date.now(),
+						reason: 'Broker response did not include a confirmed order ID and status'
+					} satisfies UncertainOrderRecord
 				});
 				previewEl.className = 'order-preview order-preview-error';
 				previewEl.textContent = 'Broker did not confirm an order ID. Status is unknown; do not resubmit until reconciled.';
@@ -809,8 +858,7 @@ function renderAccountCard(
 	const uncertainEl = document.createElement('div');
 	uncertainEl.className = 'order-warning-box hidden';
 	card.appendChild(uncertainEl);
-	void chrome.storage.local.get(UNCERTAIN_ORDERS_STORAGE_KEY).then((stored) => {
-		const uncertain = (stored[UNCERTAIN_ORDERS_STORAGE_KEY] as Record<string, UncertainOrderRecord> | undefined) ?? {};
+	void getUncertainOrders<UncertainOrderRecord>().then((uncertain) => {
 		const record = uncertain[account.accountNumber];
 		if (!record) return;
 		uncertainEl.classList.remove('hidden');
@@ -1457,6 +1505,11 @@ function renderAccounts(data: CashViewData): void {
 async function loadBalances(): Promise<void> {
 	const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
 	const updatedEl = document.getElementById('updated-at');
+	if (!(await hasPrivacyConsent())) {
+		if (updatedEl) updatedEl.textContent = '';
+		setStatus('Review and accept the privacy disclosure to load brokerage data.');
+		return;
+	}
 	if (refreshBtn) refreshBtn.disabled = true;
 	setStatus('Loading balances...');
 
@@ -1632,9 +1685,9 @@ function initSettingsTab(): void {
 		if (!window.confirm('Clear local extension data on this device? This does not cancel broker orders. Logging out or uninstalling also does not cancel orders.')) {
 			return;
 		}
-		void chrome.runtime.sendMessage({ type: MSG_CLEAR_LOCAL_DATA }).then(() => {
+		void chrome.runtime.sendMessage({ type: MSG_CLEAR_LOCAL_DATA }).then(async () => {
 			setSettingsStatus('Local data cleared.');
-			void loadBalances();
+			if (await ensurePrivacyConsent()) void loadBalances();
 		});
 	});
 
@@ -1715,7 +1768,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
 	refreshBtn?.addEventListener('click', () => {
-		void refreshActiveTab(refreshBtn);
+		void ensurePrivacyConsent().then((granted) => {
+			if (granted) void refreshActiveTab(refreshBtn);
+		});
 	});
 
 	document.getElementById('auto-invest-stop-all')?.addEventListener('click', () => {
@@ -1734,53 +1789,55 @@ document.addEventListener('DOMContentLoaded', () => {
 	});
 
 	chrome.storage.onChanged.addListener((changes, area) => {
-		if (area === 'sync' && changes[AUTO_INVEST_SETTINGS_STORAGE_KEY]) {
-			const nextSettings = normalizeAutoInvestSettings(changes[AUTO_INVEST_SETTINGS_STORAGE_KEY].newValue);
-			populateSettingsForm(nextSettings);
-			if (lastViewData && lastViewData.cashCushion !== nextSettings.cashCushion) {
-				lastViewData.cashCushion = nextSettings.cashCushion;
-				renderAccounts(lastViewData);
-			}
-		}
-
-		if (area === 'local' && changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY]) {
-			renderAutoInvestBanner(
-				(changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY].newValue as AutoInvestMap | undefined) ?? {}
-			);
-		}
-
-		if (!lastViewData) return;
-		let changed = false;
-
-		if (area === 'local') {
-			const autoChange = changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY];
-			if (autoChange) {
-				const next = (autoChange.newValue as AutoInvestMap | undefined) ?? {};
-				if (!isSameRecord(next, lastViewData.autoInvestMap)) {
-					lastViewData.autoInvestMap = { ...next };
-					changed = true;
-				}
-			}
-			const tickerChange = changes[ACCOUNT_TICKER_STORAGE_KEY];
-			if (tickerChange) {
-				const next = (tickerChange.newValue as AccountTickerMap | undefined) ?? {};
-				if (!isSameRecord(next, lastViewData.accountTickerMap)) {
-					lastViewData.accountTickerMap = { ...next };
-					changed = true;
+		void (async () => {
+			if (area === 'sync' && changes[AUTO_INVEST_SETTINGS_STORAGE_KEY]) {
+				const nextSettings = normalizeAutoInvestSettings(changes[AUTO_INVEST_SETTINGS_STORAGE_KEY].newValue);
+				populateSettingsForm(nextSettings);
+				if (lastViewData && lastViewData.cashCushion !== nextSettings.cashCushion) {
+					lastViewData.cashCushion = nextSettings.cashCushion;
+					renderAccounts(lastViewData);
 				}
 			}
 
-			const orderChange = changes[ACCOUNT_ORDER_STORAGE_KEY];
-			if (orderChange) {
-				const next = Array.isArray(orderChange.newValue) ? (orderChange.newValue as string[]) : [];
-				if (JSON.stringify(next) !== JSON.stringify(savedAccountOrder)) {
-					savedAccountOrder = next;
-					changed = true;
+			if (area === 'local' && changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY]) {
+				const decoded = await decodeStorageValue(changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY].newValue);
+				renderAutoInvestBanner((decoded as AutoInvestMap | undefined) ?? {});
+			}
+
+			if (!lastViewData) return;
+			let changed = false;
+
+			if (area === 'local') {
+				const autoChange = changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY];
+				if (autoChange) {
+					const next = ((await decodeStorageValue(autoChange.newValue)) as AutoInvestMap | undefined) ?? {};
+					if (!isSameRecord(next, lastViewData.autoInvestMap)) {
+						lastViewData.autoInvestMap = { ...next };
+						changed = true;
+					}
+				}
+				const tickerChange = changes[ACCOUNT_TICKER_STORAGE_KEY];
+				if (tickerChange) {
+					const next = ((await decodeStorageValue(tickerChange.newValue)) as AccountTickerMap | undefined) ?? {};
+					if (!isSameRecord(next, lastViewData.accountTickerMap)) {
+						lastViewData.accountTickerMap = { ...next };
+						changed = true;
+					}
+				}
+
+				const orderChange = changes[ACCOUNT_ORDER_STORAGE_KEY];
+				if (orderChange) {
+					const decoded = await decodeStorageValue(orderChange.newValue);
+					const next = Array.isArray(decoded) ? (decoded as string[]) : [];
+					if (JSON.stringify(next) !== JSON.stringify(savedAccountOrder)) {
+						savedAccountOrder = next;
+						changed = true;
+					}
 				}
 			}
-		}
 
-		if (changed) renderAccounts(lastViewData);
+			if (changed) renderAccounts(lastViewData);
+		})();
 	});
 	chrome.runtime.onMessage.addListener((message) => {
 		if (message?.type === MSG_AUTO_TRADE_EXECUTED) {
@@ -1795,5 +1852,9 @@ document.addEventListener('DOMContentLoaded', () => {
 			}, 1500);
 		}
 	});
-	void loadBalances();
+	void ensurePrivacyConsent().then((granted) => {
+		if (!granted) return;
+		if (activeTab === 'box') void loadBoxTab();
+		else if (activeTab === 'vbil') void loadBalances();
+	});
 });

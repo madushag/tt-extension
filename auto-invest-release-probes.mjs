@@ -39,6 +39,7 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
 const results = [];
 for (const [i,c] of cases.entries()) {
   const local = {
+    privacyConsent:{granted:true,policyVersion:1,grantedAt:Date.now()},
     autoInvestAccounts:c.notEnabled?{}:{[id]:true},
     ...(c.locked?{autoTradeLocks:{[id]:Date.now()}}:{})
   };

@@ -34,6 +34,7 @@ import {
 	TwAuthError
 } from './helpers/tw-api.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
+import { hasPrivacyConsent } from './helpers/privacy.js';
 import { createOrderDetailRow, formatCurrency, formatKnownCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
 import type {
 	AccountExcessCash,
@@ -522,6 +523,10 @@ export async function loadBoxTab(): Promise<void> {
 	setBoxStatus('Loading SPX option chain...');
 
 	try {
+		if (!(await hasPrivacyConsent())) {
+			setBoxStatus('Review and accept the privacy disclosure to load brokerage data.');
+			return;
+		}
 		const tabId = await findTastytradeTabId();
 		if (tabId === null) {
 			setBoxStatus('Open my.tastytrade.com and log in.');

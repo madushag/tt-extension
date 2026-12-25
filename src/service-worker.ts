@@ -14,6 +14,7 @@ import {
 	MSG_AUTO_TRADE_EXECUTED,
 	MSG_CLEAR_LOCAL_DATA,
 	MSG_GET_ORDER_COORDINATOR_STATE,
+	MSG_GRANT_PRIVACY_CONSENT,
 	MSG_RESOLVE_UNCERTAIN_ORDER,
 	MSG_SET_AUTO_INVEST,
 	MSG_STOP_ALL_AUTO_INVEST,
@@ -21,6 +22,19 @@ import {
 	NOTIFY_REPEAT_INTERVAL_MS,
 	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
+import { grantPrivacyConsent, hasPrivacyConsent } from './helpers/privacy.js';
+import {
+	clearSecureStorage,
+	decodeStorageValue,
+	getAccountTickers,
+	getAutoInvestAccounts,
+	getAutoTradeLocks,
+	getInFlightOrders,
+	getNotifiedAccounts,
+	getUncertainOrders,
+	localRemove,
+	localSet
+} from './helpers/secure-storage.js';
 import { getAutoInvestSettings, getCheckIntervalMs } from './helpers/settings.js';
 import {
 	computeAutoTradeProposal,
@@ -70,34 +84,8 @@ function enqueueCoordinator<T>(work: () => Promise<T>): Promise<T> {
 	return run;
 }
 
-async function getNotifiedAccounts(): Promise<NotifiedAccounts> {
-	const result = await chrome.storage.local.get(NOTIFIED_ACCOUNTS_STORAGE_KEY);
-	return (result[NOTIFIED_ACCOUNTS_STORAGE_KEY] as NotifiedAccounts | undefined) ?? {};
-}
-
-async function getAutoInvestAccounts(): Promise<AutoInvestAccounts> {
-	const result = await chrome.storage.local.get(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
-	return (result[AUTO_INVEST_ACCOUNTS_STORAGE_KEY] as AutoInvestAccounts | undefined) ?? {};
-}
-
-async function getAccountTickers(): Promise<Record<string, string>> {
-	const result = await chrome.storage.local.get(ACCOUNT_TICKER_STORAGE_KEY);
-	return (result[ACCOUNT_TICKER_STORAGE_KEY] as Record<string, string> | undefined) ?? {};
-}
-
-async function getAutoTradeLocks(): Promise<AutoTradeLocks> {
-	const result = await chrome.storage.local.get(AUTO_TRADE_LOCKS_STORAGE_KEY);
-	return (result[AUTO_TRADE_LOCKS_STORAGE_KEY] as AutoTradeLocks | undefined) ?? {};
-}
-
-async function getUncertainOrders(): Promise<UncertainOrders> {
-	const result = await chrome.storage.local.get(UNCERTAIN_ORDERS_STORAGE_KEY);
-	return (result[UNCERTAIN_ORDERS_STORAGE_KEY] as UncertainOrders | undefined) ?? {};
-}
-
-async function getInFlightOrders(): Promise<InFlightOrders> {
-	const result = await chrome.storage.local.get(IN_FLIGHT_ORDERS_STORAGE_KEY);
-	return (result[IN_FLIGHT_ORDERS_STORAGE_KEY] as InFlightOrders | undefined) ?? {};
+async function getUncertainOrderMap(): Promise<UncertainOrders> {
+	return getUncertainOrders<UncertainOrderRecord>();
 }
 
 async function isAutoTradeLocked(accountNumber: string): Promise<boolean> {
@@ -112,34 +100,34 @@ async function setAutoTradeLock(accountNumber: string): Promise<void> {
 		if (now - lockedAt >= AUTO_TRADE_COOLDOWN_MS) delete locks[key];
 	}
 	locks[accountNumber] = now;
-	await chrome.storage.local.set({ [AUTO_TRADE_LOCKS_STORAGE_KEY]: locks });
+	await localSet(AUTO_TRADE_LOCKS_STORAGE_KEY, locks);
 }
 
 async function setUncertainOrder(record: UncertainOrderRecord): Promise<void> {
-	const current = await getUncertainOrders();
+	const current = await getUncertainOrderMap();
 	current[record.accountNumber] = record;
-	await chrome.storage.local.set({ [UNCERTAIN_ORDERS_STORAGE_KEY]: current });
+	await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, current);
 }
 
 async function setInFlight(accountNumber: string, dispatched: boolean): Promise<void> {
 	const current = await getInFlightOrders();
 	current[accountNumber] = { startedAt: Date.now(), dispatched };
-	await chrome.storage.local.set({ [IN_FLIGHT_ORDERS_STORAGE_KEY]: current });
+	await localSet(IN_FLIGHT_ORDERS_STORAGE_KEY, current);
 }
 
 async function clearInFlight(accountNumber: string): Promise<void> {
 	const current = await getInFlightOrders();
 	delete current[accountNumber];
-	await chrome.storage.local.set({ [IN_FLIGHT_ORDERS_STORAGE_KEY]: current });
+	await localSet(IN_FLIGHT_ORDERS_STORAGE_KEY, current);
 }
 
 async function migrateLegacySyncStorage(): Promise<void> {
 	const legacy = await chrome.storage.sync.get([AUTO_INVEST_ACCOUNTS_STORAGE_KEY, ACCOUNT_TICKER_STORAGE_KEY]);
 	const legacyTickers = legacy[ACCOUNT_TICKER_STORAGE_KEY];
 	if (legacyTickers && typeof legacyTickers === 'object') {
-		const local = await chrome.storage.local.get(ACCOUNT_TICKER_STORAGE_KEY);
-		if (!local[ACCOUNT_TICKER_STORAGE_KEY]) {
-			await chrome.storage.local.set({ [ACCOUNT_TICKER_STORAGE_KEY]: legacyTickers });
+		const local = await getAccountTickers();
+		if (Object.keys(local).length === 0) {
+			await localSet(ACCOUNT_TICKER_STORAGE_KEY, legacyTickers);
 		}
 	}
 	await chrome.storage.sync.remove([AUTO_INVEST_ACCOUNTS_STORAGE_KEY, ACCOUNT_TICKER_STORAGE_KEY]);
@@ -200,7 +188,7 @@ async function executeAutoTrade(
 
 	try {
 		if (!(await autoInvestStillEnabled(account.accountNumber))) return;
-		if ((await getUncertainOrders())[account.accountNumber]) return;
+		if ((await getUncertainOrderMap())[account.accountNumber]) return;
 		if (account.excessCashBalance === null) return;
 
 		const dryRun = await dryRunEquityOrder(
@@ -237,7 +225,7 @@ async function executeAutoTrade(
 		await enqueueCoordinator(async () => {
 			if (!(await autoInvestStillEnabled(account.accountNumber))) return;
 			if (await isAutoTradeLocked(account.accountNumber)) return;
-			if ((await getUncertainOrders())[account.accountNumber]) return;
+			if ((await getUncertainOrderMap())[account.accountNumber]) return;
 
 			await setAutoTradeLock(account.accountNumber);
 			await setInFlight(account.accountNumber, false);
@@ -308,7 +296,7 @@ async function executeAutoTrade(
 }
 
 async function reconcileUncertainOrders(twGet: ReturnType<typeof createTabTwGet>, accounts: AccountExcessCash[]): Promise<void> {
-	const uncertain = await getUncertainOrders();
+	const uncertain = await getUncertainOrderMap();
 	const remaining: UncertainOrders = { ...uncertain };
 	for (const account of accounts) {
 		const record = remaining[account.accountNumber];
@@ -325,7 +313,7 @@ async function reconcileUncertainOrders(twGet: ReturnType<typeof createTabTwGet>
 			// Keep the uncertain record until a later successful lookup
 		}
 	}
-	await chrome.storage.local.set({ [UNCERTAIN_ORDERS_STORAGE_KEY]: remaining });
+	await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, remaining);
 }
 
 async function checkExcessCash(): Promise<void> {
@@ -333,6 +321,8 @@ async function checkExcessCash(): Promise<void> {
 	isChecking = true;
 
 	try {
+		if (!(await hasPrivacyConsent())) return;
+
 		const tabId = await findTastytradeTabId();
 		if (tabId === null) return;
 
@@ -362,7 +352,7 @@ async function checkExcessCash(): Promise<void> {
 			getAutoInvestAccounts(),
 			getAccountTickers(),
 			getAutoInvestSettings(),
-			getUncertainOrders()
+			getUncertainOrderMap()
 		]);
 		const now = Date.now();
 		const marketOpen = isUsMarketHours();
@@ -420,9 +410,7 @@ async function checkExcessCash(): Promise<void> {
 			}
 		}
 
-		await chrome.storage.local.set({
-			[NOTIFIED_ACCOUNTS_STORAGE_KEY]: notified
-		});
+		await localSet(NOTIFIED_ACCOUNTS_STORAGE_KEY, notified);
 	} finally {
 		isChecking = false;
 	}
@@ -460,8 +448,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
 		void ensureCheckAlarm(true);
 	}
 	if (area === 'local' && changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY]) {
-		const next = (changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY].newValue as AutoInvestAccounts | undefined) ?? {};
-		pauseRequested = Object.values(next).every((enabled) => !enabled);
+		void decodeStorageValue(changes[AUTO_INVEST_ACCOUNTS_STORAGE_KEY].newValue)
+			.then((decoded) => {
+				const next = (decoded as AutoInvestAccounts | undefined) ?? {};
+				pauseRequested = Object.values(next).every((enabled) => !enabled);
+			})
+			.catch(() => {
+				pauseRequested = true;
+			});
 	}
 });
 
@@ -484,12 +478,17 @@ if (chrome.runtime.onMessage) {
 			type !== MSG_STOP_ALL_AUTO_INVEST &&
 			type !== MSG_RESOLVE_UNCERTAIN_ORDER &&
 			type !== MSG_CLEAR_LOCAL_DATA &&
-			type !== MSG_GET_ORDER_COORDINATOR_STATE
+			type !== MSG_GET_ORDER_COORDINATOR_STATE &&
+			type !== MSG_GRANT_PRIVACY_CONSENT
 		) {
 			return false;
 		}
 
 		void enqueueCoordinator(async () => {
+			if (type === MSG_GRANT_PRIVACY_CONSENT) {
+				await grantPrivacyConsent();
+				return { ok: true };
+			}
 			if (type === MSG_SET_AUTO_INVEST) {
 				const accountNumber = typeof message.accountNumber === 'string' ? message.accountNumber : '';
 				const enabled = Boolean(message.enabled);
@@ -498,12 +497,12 @@ if (chrome.runtime.onMessage) {
 				if (enabled) current[accountNumber] = true;
 				else delete current[accountNumber];
 				pauseRequested = Object.values(current).every((flag) => !flag);
-				await chrome.storage.local.set({ [AUTO_INVEST_ACCOUNTS_STORAGE_KEY]: current });
+				await localSet(AUTO_INVEST_ACCOUNTS_STORAGE_KEY, current);
 				return { ok: true };
 			}
 			if (type === MSG_STOP_ALL_AUTO_INVEST) {
 				pauseRequested = true;
-				await chrome.storage.local.remove(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
+				await localRemove(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
 				const inFlight = await getInFlightOrders();
 				const dispatched = Object.values(inFlight).some((entry) => entry.dispatched);
 				return {
@@ -516,19 +515,20 @@ if (chrome.runtime.onMessage) {
 			}
 			if (type === MSG_RESOLVE_UNCERTAIN_ORDER) {
 				const accountNumber = typeof message.accountNumber === 'string' ? message.accountNumber : '';
-				const current = await getUncertainOrders();
+				const current = await getUncertainOrderMap();
 				delete current[accountNumber];
-				await chrome.storage.local.set({ [UNCERTAIN_ORDERS_STORAGE_KEY]: current });
+				await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, current);
 				return { ok: true };
 			}
 			if (type === MSG_CLEAR_LOCAL_DATA) {
 				pauseRequested = true;
 				await chrome.storage.local.clear();
+				await clearSecureStorage();
 				return { ok: true };
 			}
 			const [autoInvest, uncertain, inFlight] = await Promise.all([
 				getAutoInvestAccounts(),
-				getUncertainOrders(),
+				getUncertainOrderMap(),
 				getInFlightOrders()
 			]);
 			return { ok: true, autoInvest, uncertain, inFlight };

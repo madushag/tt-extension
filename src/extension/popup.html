@@ -28,7 +28,7 @@
 
 	<main id="content" class="content">
 		<section id="tab-vbil" class="tab-panel" role="tabpanel">
-			<div id="status" class="status">Loading balances...</div>
+			<div id="status" class="status">Review the privacy disclosure to continue.</div>
 			<div id="accounts-summary" class="accounts-summary hidden"></div>
 			<div id="accounts-list" class="accounts-list"></div>
 		</section>
@@ -188,6 +188,25 @@
 		<span class="footer-disclaimer">Unofficial extension · not affiliated with tastytrade</span>
 		<span id="updated-at" class="updated-at"></span>
 	</footer>
+
+	<dialog id="privacy-dialog" class="consent-dialog" aria-labelledby="privacy-dialog-title">
+		<h1 id="privacy-dialog-title" class="consent-title">Privacy disclosure</h1>
+		<p>Cash Manager reads brokerage data from your logged-in tastytrade session only after you agree. This includes account numbers and names, cash and margin balances, positions, orders, quotes, and order previews.</p>
+		<ul class="consent-list">
+			<li>Data is used to show cash information, preview or submit orders you request, and run optional Auto-Invest or idle-cash checks in the background.</li>
+			<li>Account identifiers and order-reconciliation records are encrypted in local extension storage on this device. They are not sent to the developer.</li>
+			<li>Non-account preferences may sync through Chrome sync. tastytrade receives the requests needed to provide these features.</li>
+			<li>Background checks do not run until you accept. You can withdraw by clearing local data, which also stops further brokerage reads until you consent again.</li>
+		</ul>
+		<label class="box-checkbox consent-ack">
+			<input id="privacy-dialog-ack" type="checkbox" />
+			<span>I understand what brokerage data this extension processes and agree to that use.</span>
+		</label>
+		<form method="dialog" class="order-actions">
+			<button class="order-btn order-btn-secondary" value="decline" autofocus>Decline</button>
+			<button id="privacy-dialog-confirm" class="order-btn order-btn-confirm" value="accept" disabled>Accept and continue</button>
+		</form>
+	</dialog>
 
 	<dialog id="auto-invest-dialog" class="consent-dialog" aria-labelledby="auto-invest-dialog-title">
 		<h1 id="auto-invest-dialog-title" class="consent-title">Enable Auto-Invest?</h1>
