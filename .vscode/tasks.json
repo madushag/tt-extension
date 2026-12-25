@@ -1,0 +1,35 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "npm ci",
+			"type": "shell",
+			"command": "npm ci",
+			"problemMatcher": []
+		},
+		{
+			"label": "npm run build",
+			"type": "shell",
+			"command": "npm run build",
+			"problemMatcher": []
+		},
+		{
+			"label": "zip chrome webstore package",
+			"type": "shell",
+			"command": "Compress-Archive -Path dist\\* -DestinationPath cash-manager-v0.1.0.zip -Force",
+			"problemMatcher": []
+		},
+		{
+			"label": "package chrome webstore",
+			"dependsOn": [
+				"npm ci",
+				"npm run build",
+				"zip chrome webstore package"
+			],
+			"dependsOrder": "sequence",
+			"group": "build",
+			"problemMatcher": [],
+			"detail": "npm ci && npm run build && Compress-Archive dist to cash-manager-v0.1.0.zip"
+		}
+	]
+}
