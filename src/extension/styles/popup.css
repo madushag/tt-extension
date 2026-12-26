@@ -549,13 +549,41 @@ body {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	flex-wrap: wrap;
+	gap: 4px 8px;
 	padding: 4px 12px 9px;
 }
 
 .footer-disclaimer {
 	font-size: 11px;
 	color: #71717a;
+}
+
+.footer-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	margin-inline-start: auto;
+}
+
+.footer-support {
+	display: inline-flex;
+	align-items: center;
+	min-block-size: 24px;
+	padding: 0 2px;
+	font-size: 11px;
+	color: #a1a1aa;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.footer-support:hover {
+	color: #e4e4e7;
+}
+
+.footer-support:focus-visible {
+	outline: 2px solid #34c759;
+	outline-offset: 2px;
 }
 
 .unofficial-badge {

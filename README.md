@@ -117,6 +117,12 @@ The build requires Node.js 22 or later. Load the generated `dist/` folder as an 
 
 ---
 
+## Support
+
+If this extension is useful to you, you can [buy me a coffee](https://buymeacoffee.com/madushag).
+
+---
+
 ## Disclaimer
 
 This project is an independent, community-built tool and is not affiliated with, endorsed by, or supported by tastytrade. Nothing in this extension constitutes financial, investment, or tax advice.
