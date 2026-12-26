@@ -50,12 +50,6 @@ body {
 	cursor: default;
 }
 
-.header-actions {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-
 .help-link {
 	display: inline-flex;
 	align-items: center;
@@ -668,6 +662,49 @@ body {
 }
 
 .footer-support:focus-visible {
+	outline: 2px solid #34c759;
+	outline-offset: 2px;
+}
+
+.footer-coffee {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.footer-coffee-mark {
+	flex: none;
+	inline-size: 12px;
+	block-size: 12px;
+}
+
+.footer-coffee-nudge .footer-support {
+	gap: 4px;
+	color: #f4f4f5;
+}
+
+.footer-coffee-dismiss {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-inline-size: 24px;
+	min-block-size: 24px;
+	padding: 0;
+	font: inherit;
+	font-size: 14px;
+	line-height: 1;
+	color: #a1a1aa;
+	background: transparent;
+	border: 0;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.footer-coffee-dismiss:hover {
+	color: #e4e4e7;
+}
+
+.footer-coffee-dismiss:focus-visible {
 	outline: 2px solid #34c759;
 	outline-offset: 2px;
 }

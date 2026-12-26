@@ -20,6 +20,7 @@ import {
 	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
+import { initSupportNudge, maybeShowSupportNudge, recordSupportAction } from './helpers/support-nudge.js';
 import {
 	decodeStorageValue,
 	getAccountOrder,
@@ -767,6 +768,7 @@ function renderOrderPanel(
 			}
 			previewEl.className = 'order-preview order-preview-ok';
 			previewEl.textContent = `Order #${confirmed.orderId} (${confirmed.status})`;
+			recordSupportAction();
 			window.setTimeout(onOrderSubmitted, 1500);
 		} catch (error) {
 			previewEl.className = 'order-preview order-preview-error';
@@ -1186,6 +1188,7 @@ function renderAccountCard(
 			await setAutoInvestAccount(account.accountNumber, enabled);
 			autoInvestMap[account.accountNumber] = enabled;
 			renderAutoProposal(enabled);
+			if (enabled) recordSupportAction();
 		} catch {
 			autoCheckbox.checked = !enabled;
 		}
@@ -1709,6 +1712,7 @@ function initSettingsTab(): void {
 			.then((saved) => {
 				populateSettingsForm(saved);
 				setSettingsStatus('Settings saved.');
+				recordSupportAction();
 				if (lastViewData && lastViewData.cashTickers.join(',') !== saved.cashTickers.join(',')) {
 					void loadBalances();
 				}
@@ -1725,6 +1729,7 @@ function initSettingsTab(): void {
 		}
 		void chrome.runtime.sendMessage({ type: MSG_CLEAR_LOCAL_DATA }).then(async () => {
 			setSettingsStatus('Local data cleared.');
+			void maybeShowSupportNudge();
 			if (await ensurePrivacyConsent()) void loadBalances();
 		});
 	});
@@ -1796,6 +1801,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		document.body.classList.add('embedded');
 	}
 	wireHelpTips();
+	initSupportNudge();
 
 	const listEl = document.getElementById('accounts-list');
 	if (listEl) {
@@ -1833,6 +1839,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	window.addEventListener('message', (event) => {
 		if (event.origin !== TW_SITE_ORIGIN || event.data?.type !== MSG_MODULE_SHOWN) return;
+		void maybeShowSupportNudge();
 		if (refreshBtn && !refreshBtn.disabled) void refreshActiveTab(refreshBtn);
 	});
 
@@ -1905,6 +1912,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	});
 	void ensurePrivacyConsent()
 		.then((granted) => {
+			void maybeShowSupportNudge();
 			if (!granted) return;
 			if (activeTab === 'box') void loadBoxTab();
 			else if (activeTab === 'vbil') void loadBalances();

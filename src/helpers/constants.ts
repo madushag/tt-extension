@@ -59,6 +59,8 @@ export const BOX_ORDER_TAG = { source: 'tw-cash-ext-box', automated: false } as 
 
 export const ACTIVE_TAB_STORAGE_KEY = 'twActiveTab';
 export const BOX_BENCHMARK_TICKER_STORAGE_KEY = 'twBoxBenchmarkTicker';
+export const SUPPORT_NUDGE_STORAGE_KEY = 'twSupportNudge';
+export const SUPPORT_NUDGE_ACTION_THRESHOLD = 10;
 
 export const BOX_UNDERLYING = 'SPX';
 export const BOX_PREFERRED_ROOT = 'SPX';

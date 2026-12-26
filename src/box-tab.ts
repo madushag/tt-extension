@@ -44,6 +44,7 @@ import { parseConfirmedSubmit } from './helpers/tw-validate.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
 import { getAutoInvestSettings, resolveCashTicker } from './helpers/settings.js';
 import { fetchTreasuryCurve, treasuryYieldForDte, type TreasuryCurve } from './helpers/treasury.js';
+import { recordSupportAction } from './helpers/support-nudge.js';
 import { createOrderDetailRow, formatCurrency, formatKnownCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
 import type {
 	AccountExcessCash,
@@ -1040,6 +1041,7 @@ async function submitOrder(): Promise<void> {
 			return;
 		}
 		renderPreviewMessage(`Order #${confirmed.orderId} (${confirmed.status})`, 'ok');
+		recordSupportAction();
 		void loadOpenBoxes();
 	} catch (error) {
 		renderPreviewMessage(error instanceof Error ? error.message : 'Order submission failed.', 'error');

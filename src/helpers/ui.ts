@@ -6,10 +6,6 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 });
 
 const HELP_TIPS: Record<string, { topic: string; text: string }> = {
-	'help-marks': {
-		topic: 'help marks',
-		text: 'The ? marks next to labels open a short explanation of that control.'
-	},
 	'auto-invest-banner': {
 		topic: 'Auto-Invest banner',
 		text: 'Auto-Invest is on for one or more accounts and can send live orders. Stop all Auto-Invest blocks new automatic orders. It does not cancel orders already sent.'

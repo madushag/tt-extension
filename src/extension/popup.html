@@ -12,10 +12,7 @@
 			Cash Manager
 			<span class="unofficial-badge" title="Community-built extension. Not affiliated with or endorsed by tastytrade.">Unofficial</span>
 		</h1>
-		<span class="header-actions">
-			<button type="button" class="help-link" data-help="help-marks">?</button>
-			<button id="refresh-btn" class="refresh-btn" type="button">Refresh</button>
-		</span>
+		<button id="refresh-btn" class="refresh-btn" type="button">Refresh</button>
 	</header>
 
 	<div id="auto-invest-banner" class="auto-invest-banner hidden" role="status">
@@ -263,8 +260,16 @@
 	<footer class="footer">
 		<span class="footer-disclaimer">Unofficial extension · not affiliated with tastytrade</span>
 		<span class="footer-meta">
-			<a class="footer-support help-open" href="help.html" target="_blank" rel="noopener noreferrer">User guide</a>
-			<a class="footer-support" href="https://buymeacoffee.com/madushag" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
+			<a class="footer-support" href="https://github.com/madushag/tt-extension/blob/main/USER_GUIDE.md" target="_blank" rel="noopener noreferrer">User guide</a>
+			<span id="coffee-nudge" class="footer-coffee">
+				<a id="coffee-link" class="footer-support" href="https://buymeacoffee.com/madushag" target="_blank" rel="noopener noreferrer">
+					<svg id="coffee-mark" class="footer-coffee-mark hidden" aria-hidden="true" viewBox="0 0 16 16" width="12" height="12">
+						<path fill="currentColor" d="M3 3.5h8.2a.8.8 0 0 1 .8.8V6h.7A2.3 2.3 0 0 1 15 8.3v.4A2.3 2.3 0 0 1 12.7 11H12v.7A2.3 2.3 0 0 1 9.7 14H5.3A2.3 2.3 0 0 1 3 11.7V3.5zm9 4V9.5h.7a.8.8 0 0 0 .8-.8v-.4a.8.8 0 0 0-.8-.8H12zM2.2 15h10.6v1.2H2.2z"/>
+					</svg>
+					Buy me a coffee
+				</a>
+				<button id="coffee-nudge-dismiss" class="footer-coffee-dismiss hidden" type="button" aria-label="Dismiss coffee reminder">×</button>
+			</span>
 			<span id="updated-at" class="updated-at"></span>
 		</span>
 	</footer>
