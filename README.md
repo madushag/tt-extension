@@ -60,7 +60,7 @@ Auto-Invest is off by default, saved on this device only, and can be stopped wit
 - `alarms` — schedules periodic background checks for idle cash notifications and Auto-Invest.
 - `notifications` — alerts you to idle excess cash, submitted auto-trades, or orders needing manual review. Notification text is masked by default.
 - `sidePanel` — provides the Chrome Side Panel interface.
-- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, cash tickers, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced. A local count of completed actions may highlight the Buy me a coffee link; that count stays on this device.
+- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, cash tickers, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced. A local count of completed actions may highlight the Buy me a coffee link and show a Settings note; that count stays on this device.
 - Host permissions (`https://my.tastytrade.com/*`, `https://api.tastytrade.com/*`, `https://home.treasury.gov/*`) — injects the native **Cash** sidebar module, communicates with tastytrade using your active web session, and reads the public U.S. Treasury daily par yield curve.
 
 Requires Chrome 120 or later.
@@ -71,7 +71,7 @@ Requires Chrome 120 or later.
 
 This extension does **not** operate a developer collection service and includes **no analytics or telemetry**. It does read and process brokerage data needed to show balances and place orders you request: account numbers and names, cash and margin fields, positions, live and filled orders, quotes, dry-run results, and order identifiers.
 
-That data is processed in the browser only after first-run consent. Account identifiers, per-account settings, cooldowns, and order-reconciliation records are encrypted in Chrome local storage on this device and remain available after a browser restart so unconfirmed orders can still be reconciled. Non-account preferences may sync through Chrome sync. A local action count used only to highlight the Buy me a coffee link stays on this device. Chrome notifications are shown on this device and omit account names, balances, and order IDs.
+That data is processed in the browser only after first-run consent. Account identifiers, per-account settings, cooldowns, and order-reconciliation records are encrypted in Chrome local storage on this device and remain available after a browser restart so unconfirmed orders can still be reconciled. Non-account preferences may sync through Chrome sync. A local action count used only to highlight the Buy me a coffee link and show a Settings note stays on this device. Chrome notifications are shown on this device and omit account names, balances, and order IDs.
 
 The extension communicates with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session. It also reads the public U.S. Treasury daily par yield curve from `home.treasury.gov`.
 

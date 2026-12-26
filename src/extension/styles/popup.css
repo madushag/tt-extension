@@ -1430,3 +1430,50 @@ body.embedded #tab-settings {
 .settings-status.settings-status-error {
 	color: #f87171;
 }
+
+.settings-support-note {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 6px;
+	margin: 10px 2px 0;
+	font-size: 12px;
+	line-height: 1.4;
+	color: #8e8e98;
+}
+
+.settings-support-note a {
+	color: #a1a1aa;
+	text-underline-offset: 2px;
+}
+
+.settings-support-note a:hover {
+	color: #e4e4e7;
+}
+
+.settings-support-note a:focus-visible,
+.settings-support-dismiss:focus-visible {
+	outline: 2px solid #34c759;
+	outline-offset: 2px;
+}
+
+.settings-support-dismiss {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-inline-size: 24px;
+	min-block-size: 24px;
+	padding: 0;
+	font: inherit;
+	font-size: 14px;
+	line-height: 1;
+	color: #a1a1aa;
+	background: transparent;
+	border: 0;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.settings-support-dismiss:hover {
+	color: #e4e4e7;
+}

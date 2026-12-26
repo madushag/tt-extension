@@ -1767,6 +1767,7 @@ function activateTab(tab: TabId, persist = true): void {
 		void loadBoxTab();
 	} else if (tab === 'settings') {
 		void loadSettingsTab();
+		void maybeShowSupportNudge();
 	} else if (tab === 'vbil') {
 		void hasPrivacyConsent().then((granted) => {
 			if (activeTab !== 'vbil') return;

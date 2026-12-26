@@ -64,20 +64,42 @@ function isPanelIdle(): boolean {
 	return true;
 }
 
+function getSettingsNoteEls(): {
+	note: HTMLElement;
+	link: HTMLAnchorElement;
+	dismiss: HTMLButtonElement;
+} | null {
+	const note = document.getElementById('settings-support-note');
+	const link = document.getElementById('settings-coffee-link');
+	const dismiss = document.getElementById('settings-support-dismiss');
+	if (
+		!(note instanceof HTMLElement) ||
+		!(link instanceof HTMLAnchorElement) ||
+		!(dismiss instanceof HTMLButtonElement)
+	) {
+		return null;
+	}
+	return { note, link, dismiss };
+}
+
 function hideSupportNudge(): void {
 	const els = getNudgeEls();
-	if (!els) return;
-	els.wrap.classList.remove('footer-coffee-nudge');
-	els.mark.classList.add('hidden');
-	els.dismiss.classList.add('hidden');
+	if (els) {
+		els.wrap.classList.remove('footer-coffee-nudge');
+		els.mark.classList.add('hidden');
+		els.dismiss.classList.add('hidden');
+	}
+	getSettingsNoteEls()?.note.classList.add('hidden');
 }
 
 function showSupportNudge(): void {
 	const els = getNudgeEls();
-	if (!els) return;
-	els.wrap.classList.add('footer-coffee-nudge');
-	els.mark.classList.remove('hidden');
-	els.dismiss.classList.remove('hidden');
+	if (els) {
+		els.wrap.classList.add('footer-coffee-nudge');
+		els.mark.classList.remove('hidden');
+		els.dismiss.classList.remove('hidden');
+	}
+	getSettingsNoteEls()?.note.classList.remove('hidden');
 }
 
 export function recordSupportAction(): void {
@@ -116,6 +138,16 @@ export function initSupportNudge(): void {
 		});
 	});
 	els.link.addEventListener('click', () => {
+		void dismissSupportNudge();
+	});
+
+	const settingsEls = getSettingsNoteEls();
+	settingsEls?.dismiss.addEventListener('click', () => {
+		void dismissSupportNudge().then(() => {
+			document.getElementById('settings-save')?.focus();
+		});
+	});
+	settingsEls?.link.addEventListener('click', () => {
 		void dismissSupportNudge();
 	});
 
