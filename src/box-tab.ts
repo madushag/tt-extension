@@ -43,6 +43,7 @@ import {
 } from './helpers/tw-api.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
+import { fetchTreasuryCurve, treasuryYieldForDte, type TreasuryCurve } from './helpers/treasury.js';
 import { createOrderDetailRow, formatCurrency, formatKnownCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
 import type {
 	AccountExcessCash,
@@ -109,7 +110,9 @@ const state = {
 	spot: null as number | null,
 	quotes: new Map<string, OptionQuote>(),
 	tickerQuotes: {} as TickerQuotes,
-	pricing: { mid: null, natural: null } as BoxPricing
+	pricing: { mid: null, natural: null } as BoxPricing,
+	treasuryCurve: null as TreasuryCurve | null,
+	treasuryLoaded: false
 };
 
 const expirationYields = new Map<string, number | null>();
@@ -227,7 +230,10 @@ function formatExpirationOption(exp: SpxExpiration): string {
 	const details = [exp.root, exp.settlementType, exp.expirationType].filter(Boolean).join(' · ');
 	const key = expirationKey(exp);
 	const yieldText = expirationYields.has(key) ? formatPercent(expirationYields.get(key) ?? null) : '…';
-	return `${exp.date} (${formatDteLabel(exp.dte)}) · ${yieldText} · ${details}`;
+	const treasuryYield =
+		state.treasuryCurve === null ? null : treasuryYieldForDte(state.treasuryCurve, exp.dte);
+	const treasuryText = !state.treasuryLoaded ? '…' : formatPercent(treasuryYield);
+	return `${exp.date} (${formatDteLabel(exp.dte)}) · ${yieldText} · Tsy ${treasuryText} · ${details}`;
 }
 
 function visibleExpirations(): SpxExpiration[] {
@@ -927,6 +933,7 @@ export async function loadBoxTab(): Promise<void> {
 	if (!els) return;
 	cancelExpirationYieldScan();
 	expirationYields.clear();
+	state.treasuryLoaded = false;
 	setBoxStatus('Loading SPX option chain...');
 
 	try {
@@ -942,16 +949,19 @@ export async function loadBoxTab(): Promise<void> {
 		state.tabId = tabId;
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, expirations, spot, tickerQuotes] = await Promise.all([
+		const [accounts, expirations, spot, tickerQuotes, treasuryCurve] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
 			fetchSpxExpirations(twGet),
 			fetchSpxSpot(twGet),
-			fetchTickerQuotes(twGet, HOLDING_TICKERS)
+			fetchTickerQuotes(twGet, HOLDING_TICKERS),
+			fetchTreasuryCurve().catch(() => null)
 		]);
 		state.accounts = accounts;
 		state.expirations = expirations;
 		state.spot = spot;
 		state.tickerQuotes = tickerQuotes;
+		state.treasuryCurve = treasuryCurve;
+		state.treasuryLoaded = true;
 
 		els.spot.textContent = spot === null ? '--' : spot.toFixed(2);
 		await loadSavedBenchmarkTicker();

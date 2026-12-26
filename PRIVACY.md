@@ -43,6 +43,8 @@ Local settings and records are retained as needed for the extension's operation 
 
 The extension communicates with tastytrade over HTTPS using the user's authenticated session. Information necessary for account queries, market data, order previews, order submissions, and cancellations is sent to tastytrade. Brokerage information is handled by tastytrade under its own terms and privacy practices.
 
+The extension also downloads the public U.S. Treasury daily par yield curve from `home.treasury.gov` so SPX Box expirations can show a tenor-matched Treasury yield. That request does not include brokerage account data.
+
 The extension also uses Chrome's storage, scheduling, and notification services. Notifications appear through the browser or operating system and omit account names, balances, and broker order IDs.
 
 The extension has no developer-operated data collection service and contains no analytics, telemetry, or advertising trackers. The publisher does not receive brokerage account data through the extension. The extension does not sell user data, use it for unrelated advertising or profiling, or use it for creditworthiness or lending decisions.

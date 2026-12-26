@@ -65,7 +65,7 @@ Build and submit 4-leg SPX box spread orders to **borrow** (sell a box) or **len
 
 - **Market & Benchmark Context** — displays live SPX spot price alongside a selectable Cash ETF yield benchmark (`BIL`, `VBIL`, or `SGOV`; your choice is saved) so you can compare the box's implied annual financing rate against T-bill yields.
 - **Borrow or Lend Direction** — choose **Borrow (sell box)** or **Lend (buy box)** and enter your target **Face Value at Expiry**.
-- **Expiration Selection** — defaults to AM-settled SPX monthly/quarterly expirations (≥ 30 DTE) with an optional toggle to include **SPXW** (PM-settled weeklies).
+- **Expiration Selection** — defaults to AM-settled SPX monthly/quarterly expirations (≥ 30 DTE) with an optional toggle to include **SPXW** (PM-settled weeklies). Each expiration shows the auto-selected box yield after fees and a Treasury par yield interpolated to that expiration's DTE.
 - **Auto-Select Best Strikes** — automatically picks round strikes (prioritizing multiples of 500) bracketing SPX spot to match your target notional while minimizing leg count and fees, or lets you pick Lower Strike, Upper Strike, and Quantity manually.
 - **Two-Way Price & Rate Controls** — edit either the **Limit Price** (in $0.05 ticks) or the **Annual Rate %** and the other updates automatically, with **Use Mid** and **Use Natural** shortcuts and **Day** / **GTC** time-in-force selection.
 - **Dry-Run Verification** — previews buying-power effect, fees, and warnings from tastytrade before you click **Submit Box Order**. Previews that finish after you have changed any input are discarded.
@@ -90,7 +90,7 @@ Configure background check behavior and Auto-Invest defaults in the **Settings**
 - `notifications` — alerts you to idle excess cash, submitted auto-trades, or orders needing manual review. Notification text is masked by default.
 - `sidePanel` — provides the Chrome Side Panel interface.
 - `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced.
-- Host permissions (`https://my.tastytrade.com/*`, `https://api.tastytrade.com/*`) — injects the native **Cash** sidebar module and communicates with tastytrade using your active web session.
+- Host permissions (`https://my.tastytrade.com/*`, `https://api.tastytrade.com/*`, `https://home.treasury.gov/*`) — injects the native **Cash** sidebar module, communicates with tastytrade using your active web session, and reads the public U.S. Treasury daily par yield curve.
 
 Requires Chrome 120 or later.
 
@@ -102,7 +102,7 @@ This extension does **not** operate a developer collection service and includes 
 
 That data is processed in the browser only after first-run consent. Account identifiers, per-account settings, cooldowns, and order-reconciliation records are encrypted in Chrome local storage on this device and remain available after a browser restart so unconfirmed orders can still be reconciled. Non-account preferences may sync through Chrome sync. Chrome notifications are shown on this device and omit account names, balances, and order IDs.
 
-The extension communicates with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session.
+The extension communicates with `my.tastytrade.com` and `api.tastytrade.com` using your active logged-in session. It also reads the public U.S. Treasury daily par yield curve from `home.treasury.gov`.
 
 ---
 
