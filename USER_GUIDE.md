@@ -1,6 +1,6 @@
 # Cash Manager User Guide
 
-This guide explains how to use **Cash Manager for tastytrade (Unofficial)** and what each part of the screen means.
+This guide explains how to use **Cash Manager for tastytrade (Unofficial)** and how the screens work.
 
 Cash Manager is a Chrome extension. It sits inside the tastytrade website and helps you:
 
@@ -35,11 +35,7 @@ The first time you open Cash Manager, it shows a privacy disclosure. Brokerage d
 
 ![Privacy disclosure dialog](screenshots/05-privacy-disclosure.png)
 
-What to do:
-
-1. Read the disclosure.
-2. Tick **I understand what brokerage data this extension processes and agree to that use.**
-3. Click **Accept and continue**.
+Read the disclosure, tick **I understand what brokerage data this extension processes and agree to that use**, then click **Accept and continue**.
 
 If you click **Decline**, Cash Manager stays closed to your account data. You can accept later from the panel.
 
@@ -81,65 +77,33 @@ This is the home tab. It shows every open tastytrade account, how much cash look
 
 ### Summary bar
 
-These numbers add up **all** of your accounts.
+The bar at the top adds up **all** of your accounts. **Total Cash** is the combined cash tastytrade reports. **Total Excess Cash (est.)** is estimated idle cash after subtracting futures overnight margin and crypto margin; green usually means cash is available, and red means the estimate is negative. **Total Invested** is the current value of your cash-ETF holdings. **Earned YTD** is cash-ETF dividends received so far this year. **Est. Full Year** projects dividends already earned this year plus estimated remaining yield for the rest of the year. The year dropdown on that figure lets you look at a past year’s earned dividends instead. **Avg. Yield** is the average dividend yield of those holdings, weighted by how much is invested.
 
-| Label | Meaning |
-| --- | --- |
-| **Total Cash** | Combined cash balance reported by tastytrade. |
-| **Total Excess Cash (est.)** | Estimated idle cash after subtracting futures overnight margin and crypto margin. Green usually means cash is available. Red means the estimate is negative. |
-| **Total Invested** | Current value of your cash-ETF holdings. |
-| **Earned YTD** | Cash-ETF dividends received so far this year. |
-| **Est. Full Year** | A projection: dividends already earned this year, plus estimated remaining yield for the rest of the year. Use the year dropdown to look at a past year’s earned dividends instead. |
-| **Avg. Yield** | Average dividend yield of your cash-ETF holdings, weighted by how much is invested. |
-
-**Excess cash is an estimate.** It is not “withdrawable cash,” and it is not a full buying-power figure. If tastytrade does not return a usable number, Cash Manager shows **Unknown**.
+**Excess cash is an estimate.** It is not withdrawable cash, and it is not a full buying-power figure. If tastytrade does not return a usable number, Cash Manager shows **Unknown**.
 
 ### Each account card
 
-| What you see | What it means |
-| --- | --- |
-| **⋮⋮** drag handle | Drag the card up or down to reorder accounts. The order is saved on this computer only. |
-| Green **✓** | Estimated excess cash is zero or positive. |
-| Red **!** | Estimated excess cash is negative, so the account is using margin. |
-| Yellow **?** | Balance data is missing or incomplete. |
-| **Cash Balance** | Cash tastytrade reports for the account. |
-| **Futures Overnight Margin** | Margin tastytrade reports for futures positions held overnight. |
-| **Crypto Margin** | Margin tastytrade reports for crypto. |
-| **Excess Cash (est.)** | Cash Balance minus those two margin amounts. |
-| Small note under excess cash | Reminds you this is an estimate, not withdrawable cash. |
-| **BIL Invested (219 sh)** | Example: you hold 219 shares of BIL, worth about the dollar amount shown. |
-| **Est. Interest** | Estimated monthly and yearly dividend income from that holding, using the current yield. |
-| **Dividends Earned YTD** | Dividends this account has already received this year from cash ETFs. The summary year dropdown also updates this row. |
+Drag the **⋮⋮** handle to reorder accounts. That order is saved on this computer only.
+
+A green **✓** means estimated excess cash is zero or positive. A red **!** means the estimate is negative, so the account is using margin. A yellow **?** means balance data is missing or incomplete.
+
+Each card lists **Cash Balance**, **Futures Overnight Margin**, and **Crypto Margin**. **Excess Cash (est.)** is cash minus those two margin amounts. The small note under it is a reminder that this is an estimate, not withdrawable cash.
+
+If the account holds cash ETFs, you will see a line such as **BIL Invested (219 sh)** with the current dollar value, then **Est. Interest** with estimated monthly and yearly dividend income at the current yield. **Dividends Earned YTD** is what this account has already received this year. Changing the year in the summary bar also updates that row.
 
 ### Auto-Invest, ticker, and Buy
 
-On the right side of each account (or lower down in the side panel):
+On the right side of each account, or lower down in the side panel, the **Auto-Invest** checkbox turns automatic cash-ETF orders on or off for that account only. Next to it, the ticker dropdown, such as **VBIL**, is the cash ETF this account should buy. The list comes from Settings. The **($500 cushion)** label is the cash Auto-Invest tries to leave uninvested; you can change that amount in Settings.
 
-| What you see | What it means |
-| --- | --- |
-| **Auto-Invest** checkbox | Turns automatic cash-ETF orders on or off for **this account only**. |
-| Ticker dropdown, such as **VBIL** | The cash ETF this account should buy. The list comes from Settings. |
-| **($500 cushion)** | Cash Auto-Invest tries to leave uninvested. Change this in Settings. |
-| Green Auto-Invest note | Auto-Invest sees extra cash and is ready to buy, or is explaining why it cannot. |
-| **Review Buy …** | Opens the order ticket for that suggested Auto-Invest buy. You still confirm before a **manual** order is sent. Automatic orders happen only if Auto-Invest is already enabled. |
-| **VBIL ($75.50)** | The selected cash ETF and its current price. |
-| **59 shares** | How many shares the leftover cash (after the cushion) could buy. |
-| **Buy** | Opens a buy ticket for that many shares. |
-| **Est. …/mo** | Estimated monthly income if you bought those shares. |
+When Auto-Invest is on and the account has extra cash, a green note appears. It explains that Auto-Invest is ready to buy, or why it cannot. **Review Buy …** opens the order ticket for that suggested buy. You still confirm before a manual order is sent. Automatic orders happen only if Auto-Invest is already enabled.
 
-The **Buy** button appears only when estimated excess cash is above the cash cushion.
+Below that, you will see the selected cash ETF and its current price, such as **VBIL ($75.50)**. The share count, such as **59 shares**, is how many shares the leftover cash after the cushion could buy. Click **Buy** to open a ticket for that many shares. **Est. …/mo** is the estimated monthly income if you bought those shares. The **Buy** button appears only when estimated excess cash is above the cash cushion.
 
 ### Pending orders and today’s trades
 
-If the account has working orders or fills from today, they appear at the bottom of the card.
+If the account has working orders or fills from today, they appear at the bottom of the card. **Pending Orders** are still working at tastytrade. **Cancel** asks tastytrade to cancel that order when this panel supports cancelling it. If the order cannot be cancelled here, the button says **Details** and shows the order information instead.
 
-| What you see | What it means |
-| --- | --- |
-| **Pending Orders** | Orders that are still working at tastytrade. |
-| **Cancel** | Asks tastytrade to cancel that order, if this extension supports cancelling it. |
-| **Details** | Shown when the order cannot be cancelled from this panel. Clicking it shows the order details. |
-| **Today’s Trades** | Cash-ETF buys and sells that filled today. |
-| **Reverse** | Opens a ticket for the opposite trade: a buy becomes a sell, and a sell becomes a buy. You still review and submit it yourself. |
+**Today’s Trades** lists cash-ETF buys and sells that filled today. **Reverse** opens a ticket for the opposite trade: a buy becomes a sell, and a sell becomes a buy. You still review and submit it yourself.
 
 If you see **Unconfirmed order status**, Cash Manager could not confirm whether tastytrade accepted an order. New orders for that account stay blocked until you check tastytrade and click **Mark reconciled**.
 
@@ -155,26 +119,13 @@ If you see **Unconfirmed order status**, Cash Manager could not confirm whether 
 
 ![Buy order ticket with dry-run preview](screenshots/06-buy-order.png)
 
-| What you see | What it means |
-| --- | --- |
-| **Limit Price** | The most you will pay on a buy, or the least you will accept on a sell. |
-| **Order Type** | **Limit** uses your price. **Market** fills at the available market price and can fill worse than the last quote. |
-| **Time in Force** | **Day** expires at the end of the regular session. **GTC** stays open until filled or cancelled. **Ext** and **GTC Ext** allow extended-hours trading. |
-| **BID (OPP)** | The bid. For a buy, this is the less aggressive price. |
-| **MID** | Halfway between bid and ask. |
-| **ASK (NAT)** | The ask. For a buy, this is the more aggressive “natural” price. |
-| Price slider | Drag to set a limit price between bid and ask. |
-| **db** | Debit: money leaving the account. |
-| **Estimated Trade Cost** | Shares × price. |
-| **Est. Fees** | tastytrade’s fee estimate from the dry-run. |
-| **Estimated Total** | Trade cost plus fees. |
-| **Estimated BP Effect** | How much buying power tastytrade expects the order to use. |
-| Yellow warning box | A tastytrade warning. Read it before submitting. |
-| **Submit Trade** | Sends the order. This button stays disabled until the dry-run preview succeeds. |
+**Limit Price** is the most you will pay on a buy, or the least you will accept on a sell. **Order Type** can be **Limit**, which uses your price, or **Market**, which fills at the available market price and can fill worse than the last quote. **Time in Force** controls how long the order stays open: **Day** expires at the end of the regular session, **GTC** stays open until filled or cancelled, and **Ext** or **GTC Ext** allow extended-hours trading.
 
-A **dry-run** is a practice check with tastytrade. It estimates fees and buying power. It does **not** place the order.
+The quote row shows **BID (OPP)**, **MID**, and **ASK (NAT)**. Mid is halfway between bid and ask. For a buy, the bid is the less aggressive price and the ask is the more aggressive “natural” price. You can click one of those prices, or drag the slider, to set the limit between bid and ask.
 
-If you change quantity, price, type, or time in force, the old preview is thrown away and a new dry-run runs. **Submit Trade** sends only the latest successful preview.
+A **dry-run** is a practice check with tastytrade. It estimates fees and buying power. It does not place the order. The preview shows **Estimated Trade Cost**, **Est. Fees**, **Estimated Total**, and **Estimated BP Effect**, which is how much buying power tastytrade expects the order to use. **db** means debit: money leaving the account. If tastytrade returns a warning, it appears in a yellow box. Read it before submitting.
+
+**Submit Trade** sends the order. It stays disabled until the dry-run preview succeeds. If you change quantity, price, type, or time in force, the old preview is thrown away and a new dry-run runs. Submit sends only the latest successful preview.
 
 ---
 
@@ -186,10 +137,7 @@ Auto-Invest is optional and off by default.
 
 ### Turning it on
 
-1. Tick **Auto-Invest** on one account.
-2. Read the warning dialog.
-3. Tick the acknowledgement.
-4. Click **Enable Auto-Invest**.
+Tick **Auto-Invest** on one account, read the warning dialog, tick the acknowledgement, then click **Enable Auto-Invest**.
 
 ![Enable Auto-Invest confirmation](screenshots/07-auto-invest-dialog.png)
 
@@ -199,23 +147,19 @@ Auto-Invest is saved on **this computer only**. Turning it on in one Chrome prof
 
 While a logged-in tastytrade tab is open, Cash Manager checks accounts on the schedule in Settings. Automatic orders run only during regular U.S. market hours, weekdays 9:30 a.m. to 4:00 p.m. Eastern.
 
-- If estimated excess cash is **above $1,000**, it may buy the selected cash ETF, leaving the cash cushion uninvested.
-- If estimated excess cash is **negative**, it may sell cash-ETF shares to restore the cushion.
+If estimated excess cash is above $1,000, it may buy the selected cash ETF, leaving the cash cushion uninvested. If estimated excess cash is negative, it may sell cash-ETF shares to restore the cushion.
 
 Automatic orders are Day Limit orders. Buys use the current ask. Sells use the current bid. Quantity is also limited by the max quantity and max dollar amount in Settings.
 
 ### Stopping it
 
-When Auto-Invest is on, the yellow banner at the top shows **Stop all Auto-Invest**.
-
-- **Stop** prevents **new** automatic orders.
-- **Stop does not cancel** orders already sent to tastytrade. Check working orders on tastytrade if you need them cancelled.
+When Auto-Invest is on, the yellow banner at the top shows **Stop all Auto-Invest**. Stop prevents new automatic orders. It does not cancel orders already sent to tastytrade. Check working orders on tastytrade if you need them cancelled.
 
 You can also untick **Auto-Invest** on a single account.
 
 ### Idle-cash notifications
 
-If Auto-Invest is **off** for an account, and that account has **$1,000 or more** in estimated idle excess cash, Chrome may show a notification. The same account is not notified more than once every 24 hours. Notifications do not include account names or balances.
+If Auto-Invest is off for an account, and that account has $1,000 or more in estimated idle excess cash, Chrome may show a notification. The same account is not notified more than once every 24 hours. Notifications do not include account names or balances.
 
 For notifications and Auto-Invest checks to run, Chrome must be open, you must have accepted the privacy disclosure, and a logged-in tastytrade tab must be available. Chrome’s timers are best-effort, so a check can happen later than the time you chose.
 
@@ -223,10 +167,7 @@ For notifications and Auto-Invest checks to run, Chrome must be open, you must h
 
 ## SPX Box
 
-A **box spread** is a four-option trade. In this tab, Cash Manager helps you build an SPX box to:
-
-- **Borrow (sell box):** receive cash now, and repay about the face value at expiration
-- **Lend (buy box):** pay cash now, and receive about the face value at expiration
+A **box spread** is a four-option trade. In this tab, Cash Manager helps you build an SPX box to borrow or lend cash. **Borrow (sell box)** receives cash now and repays about the face value at expiration. **Lend (buy box)** pays cash now and receives about the face value at expiration.
 
 SPX options used here are European and cash-settled. This tab is for people who already understand box spreads, assignment, margin, and the risks of multi-leg option orders.
 
@@ -234,80 +175,33 @@ SPX options used here are European and cash-settled. This tab is for people who 
 
 Work from top to bottom: Position, Strikes, Price, then Review.
 
-### Market row
-
-| What you see | What it means |
-| --- | --- |
-| **SPX** | Current SPX index level. |
-| **Benchmark** | A cash ETF used as a yield comparison, such as VBIL. |
-| **yield** | That ETF’s current dividend yield. Compare it with the box rate. |
+At the top, **SPX** is the current index level. **Benchmark** is a cash ETF used as a yield comparison, such as VBIL, and **yield** is that ETF’s current dividend yield. Compare it with the box rate.
 
 ### 1. Position
 
-| What you see | What it means |
-| --- | --- |
-| **Account** | The dollar amount next to the account is estimated excess cash. |
-| **Direction** | **Borrow (sell box)** or **Lend (buy box)**. |
-| **Face Value at Expiry** | The dollar amount the box is built around, such as $100,000. |
-| **Expiration** | The option expiration date. Each line also shows days to expiry, the auto-selected box yield, and a Treasury yield (**Tsy**) matched to that length of time. |
-| **Include SPXW** | Also show PM-settled weekly SPX expirations. Leave this off if you want the usual monthly/quarterly SPX expirations. |
+Choose the account that will hold the box. The dollar amount next to the account is estimated excess cash. Set **Direction** to borrow or lend, then enter **Face Value at Expiry**, the dollar amount the box is built around, such as $100,000.
 
-By default, the list prefers expirations at least 30 days away.
+**Expiration** is the option expiration date. Each line also shows days to expiry, the auto-selected box yield, and a Treasury yield (**Tsy**) matched to that length of time. By default, the list prefers expirations at least 30 days away. Tick **Include SPXW** if you also want PM-settled weekly SPX expirations.
 
 ### 2. Strikes
 
-| What you see | What it means |
-| --- | --- |
-| **★** | A round strike, usually a multiple of 500. Round strikes often quote more tightly. |
-| **Qty** | How many boxes to trade. Each box is 4 option legs. |
-| **Auto-select best strikes** | Picks strikes that fit your face value, preferring round strikes around the current SPX level. |
-
-The two strikes should sit on either side of the current SPX price.
+Pick **Lower Strike**, **Upper Strike**, and **Qty**. A star next to a strike means it is a round strike, usually a multiple of 500. Round strikes often quote more tightly. Each box is 4 option legs, so quantity multiplies the number of contracts. **Auto-select best strikes** picks strikes that fit your face value, preferring round strikes around the current SPX level. The two strikes should sit on either side of the current SPX price.
 
 ### 3. Price
 
-| What you see | What it means |
-| --- | --- |
-| **Limit Price** | The box price, in $0.05 steps. |
-| **Annual Rate %** | The implied yearly rate for that price. Changing the price updates the rate, and changing the rate updates the price. |
-| **Time in Force** | **Day** or **GTC**. |
-| **Use Mid** | Sets the price to the midpoint of the current box quote. |
-| **Use Natural** | Sets the price to the more aggressive “natural” quote, which is more likely to fill and usually less favorable. |
-| **SPX box best practices** | Short reminders. Click to expand. |
+**Limit Price** is the box price, in $0.05 steps. **Annual Rate %** is the implied yearly rate for that price. Changing the price updates the rate, and changing the rate updates the price. **Time in Force** can be Day or GTC. **Use Mid** sets the price to the midpoint of the current box quote. **Use Natural** sets the more aggressive natural quote, which is more likely to fill and usually less favorable. **SPX box best practices** expands a short list of reminders.
 
 ### 4. Review
 
-This column explains the box **before** you send it.
+This column explains the box before you send it. It shows the strikes and width, face value at expiry, total contracts, and days to expiry. **Mid** and **Natural** show those prices and the rates they imply. **Cash Received Now** or **Cash Paid Now** is the cash in or out at the current limit price, before fees.
 
-| What you see | What it means |
-| --- | --- |
-| **Strikes** | Lower and upper strike, and the width between them. |
-| **Face Value at Expiry** | Strike width × 100 × quantity. |
-| **Contracts** | Total option contracts. One box uses 4 legs. |
-| **Days to Expiry** | Calendar days left, plus SPX or SPXW and AM or PM settlement. |
-| **Mid** | Mid price and the rate that price implies. |
-| **Natural** | Natural price and the rate that price implies. |
-| **Cash Received Now** / **Cash Paid Now** | Cash in or out at the current limit price, before fees. |
-| Four option legs | The exact contracts the order will trade. |
-| **Limit** | Your box limit price, debit or credit, and time in force. |
-| **Est. Fees** | tastytrade’s fee estimate. |
-| **Borrow Rate incl. Fees** / **Lend Yield incl. Fees** | The implied rate after estimated fees. Compare this with the benchmark yield and, if you are borrowing, with your margin rate. |
-| **Estimated BP Effect** | tastytrade’s buying-power estimate from the dry-run. |
-| **Submit Box Order** | Sends the order. It stays disabled until a successful dry-run matches the current inputs. |
+The dry-run then lists the four option legs, your limit, estimated fees, and **Borrow Rate incl. Fees** or **Lend Yield incl. Fees**. Compare that rate with the benchmark yield and, if you are borrowing, with your margin rate. **Estimated BP Effect** is tastytrade’s buying-power estimate.
 
-If you change any input, the preview is discarded and **Submit Box Order** will check the order again instead of sending a stale one.
+**Submit Box Order** sends the order. It stays disabled until a successful dry-run matches the current inputs. If you change any input, the preview is discarded and Submit will check the order again instead of sending a stale one.
 
 ### Pending & open SPX boxes
 
-The right-hand column lists boxes that are still working or already open.
-
-| What you see | What it means |
-| --- | --- |
-| **Lend SPX 5500/6500 × 1** | Direction, strikes, and quantity. |
-| Account, expiration, DTE, status, price | Where the box lives and whether it is working or filled. |
-| **+$120.00** | Unrealized profit or loss on an open box. |
-| **yield** / **implied** | Yield estimate for that box. |
-| **mark** | Current marked box price. |
+The right-hand column lists boxes that are still working or already open. Each item shows the direction, strikes, quantity, account, expiration, days to expiry, status, and price. A pending box can be cancelled from this list. An open box may show unrealized profit or loss, a yield estimate, and the current marked price.
 
 ---
 
@@ -317,17 +211,13 @@ The right-hand column lists boxes that are still working or already open.
 
 Click **Save Settings** after you make changes.
 
-| Setting | What it does |
-| --- | --- |
-| **Auto-Invest Check Frequency** | How often background checks run: **Once a day**, **Once a week**, or **Custom**. |
-| **Every** / **Unit** | Used only for Custom. The shortest custom interval is 30 seconds. |
-| **Cash Tickers** | The ETFs Cash Manager treats as cash. Separate symbols with commas. Defaults: `BIL, SGOV, VBIL`. You can list 1 to 12 symbols. |
-| **Cash Cushion ($)** | Cash left uninvested in each account. Default: $500. |
-| **Max Auto Order Quantity** | Largest share quantity Auto-Invest may send in one order. Default: 1000. |
-| **Max Auto Order Notional ($)** | Largest dollar amount Auto-Invest may send in one order. Default: $25,000. |
-| **Clear local data** | Deletes this extension’s local data on this computer, including Auto-Invest settings and privacy consent. |
+**Auto-Invest Check Frequency** controls how often background checks run: once a day, once a week, or a custom interval. Custom uses **Every** and **Unit**. The shortest custom interval is 30 seconds.
 
-Clearing local data, logging out, or uninstalling the extension **does not cancel** orders already sent to tastytrade.
+**Cash Tickers** are the ETFs Cash Manager treats as cash. Separate symbols with commas. The defaults are BIL, SGOV, and VBIL. You can list 1 to 12 symbols.
+
+**Cash Cushion ($)** is the cash left uninvested in each account. The default is $500. **Max Auto Order Quantity** is the largest share quantity Auto-Invest may send in one order; the default is 1000. **Max Auto Order Notional ($)** is the largest dollar amount Auto-Invest may send in one order; the default is $25,000.
+
+**Clear local data** deletes this extension’s local data on this computer, including Auto-Invest settings and privacy consent. Clearing local data, logging out, or uninstalling the extension does not cancel orders already sent to tastytrade.
 
 ---
 
@@ -335,27 +225,17 @@ Clearing local data, logging out, or uninstalling the extension **does not cance
 
 Chrome notifications are short on purpose. They do not include account names, balances, or order IDs.
 
-| Notification | What to do |
-| --- | --- |
-| **Idle cash available** | Open Cash Manager and review the account. |
-| **Auto-trade submitted** | An automatic cash-ETF order was accepted. Check the account. |
-| **Auto-trade not submitted** | Auto-Invest skipped the order, often because of a warning, fees, or the cash cushion. Review the account yourself. |
-| **Auto-trade needs review** | Something needs a manual look, such as an unconfirmed order. |
+If you see **Idle cash available**, open Cash Manager and review the account. **Auto-trade submitted** means an automatic cash-ETF order was accepted; check the account. **Auto-trade not submitted** means Auto-Invest skipped the order, often because of a warning, fees, or the cash cushion, so review the account yourself. **Auto-trade needs review** means something needs a manual look, such as an unconfirmed order.
 
 ---
 
 ## If something looks wrong
 
-| Message or problem | What it usually means |
-| --- | --- |
-| **Open my.tastytrade.com and log in.** | Cash Manager cannot find a logged-in tastytrade tab. |
-| **Review and accept the privacy disclosure…** | You have not accepted the first-run disclosure yet. |
-| **Unknown** | tastytrade did not return a usable number. Click **Refresh**. |
-| **Price unavailable** | No usable quote for that ticker. |
-| **Submit Trade** or **Submit Box Order** stays disabled | The dry-run has not succeeded, or an input changed after the last preview. |
-| **Unconfirmed order status** | Check the order on tastytrade, then click **Mark reconciled**. |
-| Auto-Invest did nothing | It may be outside market hours, inside the 15-minute cooldown, blocked by a pending cash-ETF order, or missing fresh quotes. |
-| No **Cash** item in the sidebar | Confirm the extension is enabled, then reload my.tastytrade.com. |
+If Cash Manager says **Open my.tastytrade.com and log in**, it cannot find a logged-in tastytrade tab. **Review and accept the privacy disclosure** means you have not accepted the first-run disclosure yet. **Unknown** means tastytrade did not return a usable number; click **Refresh**. **Price unavailable** means there is no usable quote for that ticker.
+
+If **Submit Trade** or **Submit Box Order** stays disabled, the dry-run has not succeeded, or an input changed after the last preview. **Unconfirmed order status** means you should check the order on tastytrade, then click **Mark reconciled**.
+
+If Auto-Invest did nothing, it may be outside market hours, inside the 15-minute cooldown, blocked by a pending cash-ETF order, or missing fresh quotes. If there is no **Cash** item in the sidebar, confirm the extension is enabled, then reload my.tastytrade.com.
 
 ---
 
