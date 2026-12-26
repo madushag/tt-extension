@@ -1738,6 +1738,15 @@ function activateTab(tab: TabId, persist = true): void {
 		void loadBoxTab();
 	} else if (tab === 'settings') {
 		void loadSettingsTab();
+	} else if (tab === 'vbil') {
+		void hasPrivacyConsent().then((granted) => {
+			if (activeTab !== 'vbil') return;
+			if (!granted) {
+				setStatus('Review and accept the privacy disclosure to load brokerage data.');
+				return;
+			}
+			void loadBalances();
+		});
 	}
 }
 
@@ -1869,9 +1878,13 @@ document.addEventListener('DOMContentLoaded', () => {
 			}, 1500);
 		}
 	});
-	void ensurePrivacyConsent().then((granted) => {
-		if (!granted) return;
-		if (activeTab === 'box') void loadBoxTab();
-		else if (activeTab === 'vbil') void loadBalances();
-	});
+	void ensurePrivacyConsent()
+		.then((granted) => {
+			if (!granted) return;
+			if (activeTab === 'box') void loadBoxTab();
+			else if (activeTab === 'vbil') void loadBalances();
+		})
+		.catch((error: unknown) => {
+			setStatus(error instanceof Error ? error.message : 'Failed to check privacy consent.', true);
+		});
 });
