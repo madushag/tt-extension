@@ -55,8 +55,6 @@ On [my.tastytrade.com](https://my.tastytrade.com), look at the left sidebar. You
 
 ![Cash Manager opened from the tastytrade sidebar](screenshots/01-cash-allocations.png)
 
-The **EXT** badge means the item was added by this extension, not by tastytrade.
-
 ### 2. Chrome side panel
 
 Click the Cash Manager icon in Chrome’s toolbar. The same app opens in a side panel next to your current tab.
@@ -69,24 +67,7 @@ Use whichever view you prefer. Both show the same accounts and the same three ta
 
 ## The main screen
 
-At the top of every view you will see:
-
-| What you see | What it means |
-| --- | --- |
-| **Cash Manager** | The name of this extension. |
-| **Unofficial** | This tool is not affiliated with or endorsed by tastytrade. |
-| **Refresh** | Reloads the current tab from tastytrade. |
-| **Cash Allocations** | Account cash, ETF holdings, and cash-ETF orders. |
-| **SPX Box** | Tools for building SPX box spread orders. |
-| **Settings** | Auto-Invest schedule, cash tickers, cushion, and order caps. |
-
-At the bottom:
-
-| What you see | What it means |
-| --- | --- |
-| **Unofficial extension · not affiliated with tastytrade** | Reminder that this is a third-party tool. |
-| **Buy me a coffee** | Optional support link for the developer. |
-| **Updated …** | The time the current data was last loaded. |
+**Refresh** reloads the current tab. **Updated …** at the bottom is the time the data was last loaded.
 
 If Auto-Invest is on for any account, a yellow banner appears under the header. See [Auto-Invest](#auto-invest) below.
 
@@ -118,8 +99,6 @@ These numbers add up **all** of your accounts.
 | What you see | What it means |
 | --- | --- |
 | **⋮⋮** drag handle | Drag the card up or down to reorder accounts. The order is saved on this computer only. |
-| Account name | The tastytrade account nickname. |
-| Account number | The tastytrade account number. |
 | Green **✓** | Estimated excess cash is zero or positive. |
 | Red **!** | Estimated excess cash is negative, so the account is using margin. |
 | Yellow **?** | Balance data is missing or incomplete. |
@@ -178,8 +157,6 @@ If you see **Unconfirmed order status**, Cash Manager could not confirm whether 
 
 | What you see | What it means |
 | --- | --- |
-| **Confirm 59 VBIL BUY STOCK** | The quantity, ticker, and side of the order. Buy text is red; sell text is green. |
-| **Qty** | Number of shares. |
 | **Limit Price** | The most you will pay on a buy, or the least you will accept on a sell. |
 | **Order Type** | **Limit** uses your price. **Market** fills at the available market price and can fill worse than the last quote. |
 | **Time in Force** | **Day** expires at the end of the regular session. **GTC** stays open until filled or cancelled. **Ext** and **GTC Ext** allow extended-hours trading. |
@@ -193,7 +170,6 @@ If you see **Unconfirmed order status**, Cash Manager could not confirm whether 
 | **Estimated Total** | Trade cost plus fees. |
 | **Estimated BP Effect** | How much buying power tastytrade expects the order to use. |
 | Yellow warning box | A tastytrade warning. Read it before submitting. |
-| **Cancel** | Closes the ticket without sending an order. |
 | **Submit Trade** | Sends the order. This button stays disabled until the dry-run preview succeeds. |
 
 A **dry-run** is a practice check with tastytrade. It estimates fees and buying power. It does **not** place the order.
@@ -270,7 +246,7 @@ Work from top to bottom: Position, Strikes, Price, then Review.
 
 | What you see | What it means |
 | --- | --- |
-| **Account** | Which account will hold the box. The dollar amount is that account’s estimated excess cash. |
+| **Account** | The dollar amount next to the account is estimated excess cash. |
 | **Direction** | **Borrow (sell box)** or **Lend (buy box)**. |
 | **Face Value at Expiry** | The dollar amount the box is built around, such as $100,000. |
 | **Expiration** | The option expiration date. Each line also shows days to expiry, the auto-selected box yield, and a Treasury yield (**Tsy**) matched to that length of time. |
@@ -282,8 +258,6 @@ By default, the list prefers expirations at least 30 days away.
 
 | What you see | What it means |
 | --- | --- |
-| **Lower Strike** | The lower SPX strike of the box. |
-| **Upper Strike** | The upper SPX strike of the box. |
 | **★** | A round strike, usually a multiple of 500. Round strikes often quote more tightly. |
 | **Qty** | How many boxes to trade. Each box is 4 option legs. |
 | **Auto-select best strikes** | Picks strikes that fit your face value, preferring round strikes around the current SPX level. |
@@ -331,11 +305,9 @@ The right-hand column lists boxes that are still working or already open.
 | --- | --- |
 | **Lend SPX 5500/6500 × 1** | Direction, strikes, and quantity. |
 | Account, expiration, DTE, status, price | Where the box lives and whether it is working or filled. |
-| **Cancel** | Cancels a pending box order. |
 | **+$120.00** | Unrealized profit or loss on an open box. |
 | **yield** / **implied** | Yield estimate for that box. |
 | **mark** | Current marked box price. |
-| **No pending or open SPX boxes.** | Nothing to show yet. |
 
 ---
 
@@ -353,7 +325,6 @@ Click **Save Settings** after you make changes.
 | **Cash Cushion ($)** | Cash left uninvested in each account. Default: $500. |
 | **Max Auto Order Quantity** | Largest share quantity Auto-Invest may send in one order. Default: 1000. |
 | **Max Auto Order Notional ($)** | Largest dollar amount Auto-Invest may send in one order. Default: $25,000. |
-| **Save Settings** | Stores these preferences. Some of them can sync through Chrome sync. They do not include account numbers. |
 | **Clear local data** | Deletes this extension’s local data on this computer, including Auto-Invest settings and privacy consent. |
 
 Clearing local data, logging out, or uninstalling the extension **does not cancel** orders already sent to tastytrade.
