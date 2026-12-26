@@ -181,7 +181,15 @@ At the top, **SPX** is the current index level. **Benchmark** is a cash ETF used
 
 Choose the account that will hold the box. The dollar amount next to the account is estimated excess cash. Set **Direction** to borrow or lend, then enter **Face Value at Expiry**, the dollar amount the box is built around, such as $100,000.
 
-**Expiration** is the option expiration date. Each line also shows days to expiry, the auto-selected box yield, and a Treasury yield (**Tsy**) matched to that length of time. By default, the list prefers expirations at least 30 days away. Tick **Include SPXW** if you also want PM-settled weekly SPX expirations.
+**Expiration** is a dropdown of SPX expiration dates. Each line packs several facts into one row, for example `2027-03-19 (84d / 2.8mo) · 3.88% · Tsy 4.12% · SPX · AM · Regular`.
+
+The date is the expiration. The values in parentheses are days to expiry and the same length in months. The next percentage is the estimated annual rate of an auto-selected box for that expiration, after fees, using your current account, direction, and face value. While that estimate is still loading, the line shows `…`. If a rate cannot be calculated, it shows `--`.
+
+**Tsy** is a U.S. Treasury par yield matched to that expiration’s days to expiry. Cash Manager reads the public daily Treasury yield curve and interpolates between the published tenors, so a 84-day box is compared with a Treasury yield for about 84 days rather than only the nearest listed T-bill. That gives you a same-length government yield to compare with the box rate. While Treasury data is loading, this also shows `…`. If the curve cannot be read, it shows `--`.
+
+The last items identify the contract family: **SPX** or **SPXW**, **AM** or **PM** settlement, and the expiration type such as Regular. AM-settled SPX contracts settle from the morning opening prices; PM-settled SPXW contracts settle from the afternoon close.
+
+By default, the list prefers expirations at least 30 days away. Tick **Include SPXW** if you also want PM-settled weekly SPX expirations.
 
 ### 2. Strikes
 
