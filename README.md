@@ -18,11 +18,11 @@ On first use, the extension shows a privacy disclosure and asks for affirmative 
 
 ### 1. Cash Allocations
 
-Monitor idle cash and manage short-term Treasury ETF allocations (`VBIL`, `SGOV`, `BIL`) across all of your tastytrade accounts in one view:
+Monitor idle cash and manage short-term Treasury ETF allocations across all of your tastytrade accounts in one view. Cash tickers default to `BIL`, `SGOV`, and `VBIL`, and can be changed in Settings:
 
 - **Excess Cash & Account Summary** — displays an **estimate** of excess cash: cash balance minus reported futures overnight and cryptocurrency margin requirements. This is not all-margin availability or withdrawable cash. Missing or invalid broker values are shown as **Unknown**.
-- **Cash ETF Holdings & Yield Estimates** — tracks your existing positions in `VBIL`, `SGOV`, and `BIL`, showing current dividend yields, estimated monthly interest, and dividend tracking.
-- **Per-Account Target Ticker** — choose a preferred target cash ETF (`VBIL`, `SGOV`, or `BIL`) independently for each account.
+- **Cash ETF Holdings & Yield Estimates** — tracks your existing positions in the configured cash tickers, showing current dividend yields, estimated monthly interest, and dividend tracking.
+- **Per-Account Target Ticker** — choose a preferred target cash ETF from the configured ticker list independently for each account.
 - **Drag-and-Drop Account Ordering** — reorder your accounts in the list; the order is saved on this device only.
 - **Quick Order Entry & Dry-Run Preview** — calculate share quantities from available excess cash, preview the order via tastytrade's dry-run endpoint (buying power effect, estimated fees, and warnings), and submit or cancel supported live orders from the panel. Previews are discarded if inputs change, and submit sends only the latest successful preview.
 - **Idle Cash Notifications** — for accounts without Auto-Invest enabled, the background service worker checks balances periodically and sends a Chrome notification when an account has **$1,000 or more** in idle excess cash (at most once every 24 hours per account). Notifications omit account names, balances, and order IDs.
@@ -52,7 +52,7 @@ Monitor idle cash and manage short-term Treasury ETF allocations (`VBIL`, `SGOV`
 
 **Safeguards:**
 - **Fails closed on incomplete data** — missing or malformed balances, positions, live orders, quotes, or dry-run payloads block automated writes.
-- **Duplicate-order protection** — no order is placed while the account has any pending order whose legs include a cash ETF (`VBIL`, `SGOV`, `BIL`), an unknown live-order status, or any pending order previously placed by Auto-Invest.
+- **Duplicate-order protection** — no order is placed while the account has any pending order whose legs include a configured cash ticker, an unknown live-order status, or any pending order previously placed by Auto-Invest.
 - **Per-account cooldown** — each account is locked for **15 minutes** before an auto-order is submitted. A cooldown is a minimum delay, not proof of idempotency.
 - **Unconfirmed submissions** — if the broker does not return a confirmed order ID and status, the result is recorded as unknown and further orders for that account stay blocked until broker data or you mark the item reconciled.
 - **Dry-run check** — a tastytrade dry-run must return a structurally valid preview with buying-power and fee data. Blocking warnings or an unverifiable preview prevent submission.
@@ -63,7 +63,7 @@ Monitor idle cash and manage short-term Treasury ETF allocations (`VBIL`, `SGOV`
 
 Build and submit 4-leg SPX box spread orders to **borrow** (sell a box) or **lend** (buy a box) cash using European, cash-settled SPX options:
 
-- **Market & Benchmark Context** — displays live SPX spot price alongside a selectable Cash ETF yield benchmark (`BIL`, `VBIL`, or `SGOV`; your choice is saved) so you can compare the box's implied annual financing rate against T-bill yields.
+- **Market & Benchmark Context** — displays live SPX spot price alongside a selectable Cash ETF yield benchmark from the configured cash tickers (your choice is saved) so you can compare the box's implied annual financing rate against T-bill yields.
 - **Borrow or Lend Direction** — choose **Borrow (sell box)** or **Lend (buy box)** and enter your target **Face Value at Expiry**.
 - **Expiration Selection** — defaults to AM-settled SPX monthly/quarterly expirations (≥ 30 DTE) with an optional toggle to include **SPXW** (PM-settled weeklies). Each expiration shows the auto-selected box yield after fees and a Treasury par yield interpolated to that expiration's DTE.
 - **Auto-Select Best Strikes** — automatically picks round strikes (prioritizing multiples of 500) bracketing SPX spot to match your target notional while minimizing leg count and fees, or lets you pick Lower Strike, Upper Strike, and Quantity manually.
@@ -78,6 +78,7 @@ Build and submit 4-leg SPX box spread orders to **borrow** (sell a box) or **len
 Configure background check behavior and Auto-Invest defaults in the **Settings** tab (synced via Chrome sync storage; these contain no account information):
 
 - **Auto-Invest Check Frequency** — choose **Once a day**, **Once a week**, or a **Custom** interval in **seconds**, **minutes**, or **days** (minimum 30 seconds, matching Chrome's alarm floor).
+- **Cash Tickers** — set the symbols used to park cash (defaults to **BIL, SGOV, VBIL**).
 - **Cash Cushion** — set the minimum estimated excess cash kept uninvested per account (defaults to **$500**).
 - **Order caps** — set maximum automatic order quantity and notional.
 - **Clear local data** — removes locally stored extension data on this device. Logging out, clearing data, or uninstalling does **not** cancel orders already sent to tastytrade.
@@ -89,7 +90,7 @@ Configure background check behavior and Auto-Invest defaults in the **Settings**
 - `alarms` — schedules periodic background checks for idle cash notifications and Auto-Invest.
 - `notifications` — alerts you to idle excess cash, submitted auto-trades, or orders needing manual review. Notification text is masked by default.
 - `sidePanel` — provides the Chrome Side Panel interface.
-- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced.
+- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, cash tickers, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced.
 - Host permissions (`https://my.tastytrade.com/*`, `https://api.tastytrade.com/*`, `https://home.treasury.gov/*`) — injects the native **Cash** sidebar module, communicates with tastytrade using your active web session, and reads the public U.S. Treasury daily par yield curve.
 
 Requires Chrome 120 or later.

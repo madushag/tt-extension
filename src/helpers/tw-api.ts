@@ -5,7 +5,7 @@ import {
 	DEFAULT_MAX_ORDER_NOTIONAL,
 	DEFAULT_MAX_ORDER_QUANTITY,
 	EXCESS_CASH_NOTIFY_THRESHOLD,
-	HOLDING_TICKERS,
+	DEFAULT_CASH_TICKERS,
 	MANUAL_ORDER_TAG,
 	MAX_AUTO_SPREAD_RATIO,
 	MSG_TW_API_DELETE,
@@ -355,8 +355,8 @@ function parseOrderLegs(raw: TwRawOrder, { strict }: { strict: boolean }): LiveO
 	return legs;
 }
 
-function orderTouchesCashEtf(legs: LiveOrderLeg[]): boolean {
-	return legs.some((leg) => (HOLDING_TICKERS as readonly string[]).includes(leg.symbol));
+function orderTouchesCashEtf(legs: LiveOrderLeg[], cashTickers: readonly string[]): boolean {
+	return legs.some((leg) => cashTickers.includes(leg.symbol));
 }
 
 export async function fetchTodayFilledOrders(
@@ -414,7 +414,7 @@ export async function fetchTodayFilledOrders(
 export async function fetchAllLiveOrders(
 	twGet: TwGet,
 	accounts: AccountExcessCash[],
-	{ strict = false }: { strict?: boolean } = {}
+	{ strict = false, cashTickers = DEFAULT_CASH_TICKERS }: { strict?: boolean; cashTickers?: readonly string[] } = {}
 ): Promise<LiveOrderItem[]> {
 	const perAccount = await Promise.all(
 		accounts.map(async (account) => {
@@ -441,7 +441,7 @@ export async function fetchAllLiveOrders(
 						if (strict) throw new TwSchemaError('Live order has no usable legs');
 						continue;
 					}
-					const displayLeg = legs.find((leg) => (HOLDING_TICKERS as readonly string[]).includes(leg.symbol)) ?? legs[0];
+					const displayLeg = legs.find((leg) => cashTickers.includes(leg.symbol)) ?? legs[0];
 					items.push({
 						id,
 						accountNumber: account.accountNumber,
@@ -456,7 +456,7 @@ export async function fetchAllLiveOrders(
 						source: raw.source,
 						legs,
 						statusKnown,
-						supportedCancel: legs.length === 1 && orderTouchesCashEtf(legs) && statusKnown
+						supportedCancel: legs.length === 1 && orderTouchesCashEtf(legs, cashTickers) && statusKnown
 					});
 				}
 				return items;

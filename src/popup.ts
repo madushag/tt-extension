@@ -7,8 +7,6 @@ import {
 	ACTIVE_TAB_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_SETTINGS_STORAGE_KEY,
-	AUTO_INVEST_TICKER,
-	HOLDING_TICKERS,
 	MANUAL_ORDER_TAG,
 	MIN_CHECK_INTERVAL_SECONDS,
 	MSG_AUTO_TRADE_EXECUTED,
@@ -18,7 +16,6 @@ import {
 	MSG_RESOLVE_UNCERTAIN_ORDER,
 	MSG_SET_AUTO_INVEST,
 	MSG_STOP_ALL_AUTO_INVEST,
-	TARGET_TICKERS,
 	TW_SITE_ORIGIN,
 	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
@@ -31,7 +28,14 @@ import {
 	getUncertainOrders,
 	localSet
 } from './helpers/secure-storage.js';
-import { getAutoInvestSettings, normalizeAutoInvestSettings, saveAutoInvestSettings } from './helpers/settings.js';
+import {
+	formatCashTickers,
+	getAutoInvestSettings,
+	normalizeAutoInvestSettings,
+	parseCashTickersInput,
+	resolveCashTicker,
+	saveAutoInvestSettings
+} from './helpers/settings.js';
 import {
 	cancelOrder,
 	computeAutoTradeProposal,
@@ -77,6 +81,7 @@ interface CashViewData {
 	autoInvestMap: AutoInvestMap;
 	accountTickerMap: AccountTickerMap;
 	cashCushion: number;
+	cashTickers: string[];
 	liveOrders: LiveOrderItem[];
 	dailyTrades: DailyTradeRecord[];
 	holdingsByAccount: Map<string, SymbolPosition[]>;
@@ -771,6 +776,7 @@ function renderAccountCard(
 	autoInvestMap: AutoInvestMap,
 	accountTickerMap: AccountTickerMap,
 	cashCushion: number,
+	cashTickers: string[],
 	liveOrders: LiveOrderItem[],
 	dailyTrades: DailyTradeRecord[],
 	holdings: SymbolPosition[] | undefined,
@@ -870,7 +876,7 @@ function renderAccountCard(
 		holdingSection.className = 'holding-section';
 
 		if (holdings.length === 0) {
-			holdingSection.appendChild(createMetricRow(`${HOLDING_TICKERS.join('/')} Invested`, 0));
+			holdingSection.appendChild(createMetricRow(`${cashTickers.join('/')} Invested`, 0));
 		} else {
 			for (const pos of holdings) {
 				const quote = quotes[pos.symbol];
@@ -940,10 +946,10 @@ function renderAccountCard(
 					getAutoInvestSettings()
 				]);
 				const [latestLiveOrders, latestFilledTrades, latestHoldings, latestDividends] = await Promise.all([
-					fetchAllLiveOrders(twGet, [updated]),
+					fetchAllLiveOrders(twGet, [updated], { cashTickers: latestSettings.cashTickers }),
 					fetchTodayFilledOrders(twGet, [updated]),
-					fetchSymbolPositions(twGet, [updated], HOLDING_TICKERS),
-					fetchAccountDividends(twGet, [updated], HOLDING_TICKERS)
+					fetchSymbolPositions(twGet, [updated], latestSettings.cashTickers),
+					fetchAccountDividends(twGet, [updated], latestSettings.cashTickers)
 				]);
 				const updatedCard = renderAccountCard(
 					updated,
@@ -952,6 +958,7 @@ function renderAccountCard(
 					latestAutoInvest,
 					latestAccountTickers,
 					latestSettings.cashCushion,
+					latestSettings.cashTickers,
 					latestLiveOrders,
 					latestFilledTrades,
 					latestHoldings.get(updated.accountNumber),
@@ -1008,8 +1015,7 @@ function renderAccountCard(
 	};
 
 	const savedTicker = accountTickerMap[account.accountNumber];
-	let selectedTicker: string =
-		savedTicker && (TARGET_TICKERS as readonly string[]).includes(savedTicker) ? savedTicker : AUTO_INVEST_TICKER;
+	let selectedTicker = resolveCashTicker(savedTicker, cashTickers);
 
 	const actionsGroup = document.createElement('div');
 	actionsGroup.className = 'account-actions-col';
@@ -1030,7 +1036,7 @@ function renderAccountCard(
 	const tickerSelect = document.createElement('select');
 	tickerSelect.className = 'ticker-select';
 	tickerSelect.title = 'Target cash ETF';
-	for (const t of TARGET_TICKERS) {
+	for (const t of cashTickers) {
 		const opt = document.createElement('option');
 		opt.value = t;
 		opt.textContent = t;
@@ -1447,6 +1453,7 @@ function renderAccounts(data: CashViewData): void {
 		autoInvestMap,
 		accountTickerMap,
 		cashCushion,
+		cashTickers,
 		liveOrders,
 		dailyTrades,
 		holdingsByAccount,
@@ -1481,6 +1488,7 @@ function renderAccounts(data: CashViewData): void {
 				autoInvestMap,
 				accountTickerMap,
 				cashCushion,
+				cashTickers,
 				acctLive,
 				acctTrades,
 				holdingsByAccount.get(account.accountNumber),
@@ -1513,19 +1521,19 @@ async function loadBalances(): Promise<void> {
 		}
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, quotes, autoInvestMap, accountTickerMap, settings] = await Promise.all([
+		const [accounts, autoInvestMap, accountTickerMap, settings] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
-			fetchTickerQuotes(twGet, HOLDING_TICKERS),
 			getAutoInvestAccounts(),
 			getAccountTickers(),
 			getAutoInvestSettings(),
 			loadSavedAccountOrder()
 		]);
+		const quotes = await fetchTickerQuotes(twGet, settings.cashTickers);
 		const [liveOrders, filledTrades, holdingsByAccount, dividendsByAccount] = await Promise.all([
-			fetchAllLiveOrders(twGet, accounts),
+			fetchAllLiveOrders(twGet, accounts, { cashTickers: settings.cashTickers }),
 			fetchTodayFilledOrders(twGet, accounts),
-			fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS),
-			fetchAccountDividends(twGet, accounts, HOLDING_TICKERS)
+			fetchSymbolPositions(twGet, accounts, settings.cashTickers),
+			fetchAccountDividends(twGet, accounts, settings.cashTickers)
 		]);
 		lastViewData = {
 			accounts,
@@ -1533,6 +1541,7 @@ async function loadBalances(): Promise<void> {
 			autoInvestMap,
 			accountTickerMap,
 			cashCushion: settings.cashCushion,
+			cashTickers: settings.cashTickers,
 			liveOrders,
 			dailyTrades: filledTrades,
 			holdingsByAccount,
@@ -1568,12 +1577,14 @@ function populateSettingsForm(settings: AutoInvestSettings): void {
 	const customUnitEl = document.getElementById('settings-custom-unit') as HTMLSelectElement | null;
 	const hintEl = document.getElementById('settings-freq-hint');
 	const cushionEl = document.getElementById('settings-cash-cushion') as HTMLInputElement | null;
+	const cashTickersEl = document.getElementById('settings-cash-tickers') as HTMLInputElement | null;
 	const maxQtyEl = document.getElementById('settings-max-qty') as HTMLInputElement | null;
 	const maxNotionalEl = document.getElementById('settings-max-notional') as HTMLInputElement | null;
 
 	if (presetEl) presetEl.value = settings.frequencyPreset;
 	if (customValEl) customValEl.value = String(settings.customValue);
 	if (customUnitEl) customUnitEl.value = settings.customUnit;
+	if (cashTickersEl) cashTickersEl.value = formatCashTickers(settings.cashTickers);
 	if (cushionEl) cushionEl.value = String(settings.cashCushion);
 	if (maxQtyEl) maxQtyEl.value = String(settings.maxOrderQuantity);
 	if (maxNotionalEl) maxNotionalEl.value = String(settings.maxOrderNotional);
@@ -1596,6 +1607,7 @@ function initSettingsTab(): void {
 	const customUnitEl = document.getElementById('settings-custom-unit') as HTMLSelectElement | null;
 	const hintEl = document.getElementById('settings-freq-hint');
 	const cushionEl = document.getElementById('settings-cash-cushion') as HTMLInputElement | null;
+	const cashTickersEl = document.getElementById('settings-cash-tickers') as HTMLInputElement | null;
 	const maxQtyEl = document.getElementById('settings-max-qty') as HTMLInputElement | null;
 	const maxNotionalEl = document.getElementById('settings-max-notional') as HTMLInputElement | null;
 	const statusEl = document.getElementById('settings-status');
@@ -1626,6 +1638,7 @@ function initSettingsTab(): void {
 		const customUnit = (customUnitEl?.value ?? 'minutes') as CheckFrequencyUnit;
 		const customValue = Number.parseInt(customValEl?.value ?? '', 10);
 		const cashCushion = Number.parseFloat(cushionEl?.value ?? '');
+		const cashTickers = parseCashTickersInput(cashTickersEl?.value ?? '');
 		const maxOrderQuantity = Number.parseInt(maxQtyEl?.value ?? '', 10);
 		const maxOrderNotional = Number.parseFloat(maxNotionalEl?.value ?? '');
 
@@ -1638,6 +1651,11 @@ function initSettingsTab(): void {
 				setSettingsStatus(`Minimum custom interval is ${MIN_CHECK_INTERVAL_SECONDS} seconds.`, true);
 				return;
 			}
+		}
+
+		if (!cashTickers) {
+			setSettingsStatus('Enter 1 to 12 unique cash ticker symbols.', true);
+			return;
 		}
 
 		if (!Number.isFinite(cashCushion) || cashCushion < 0) {
@@ -1661,11 +1679,16 @@ function initSettingsTab(): void {
 			customUnit,
 			cashCushion,
 			maxOrderQuantity,
-			maxOrderNotional
+			maxOrderNotional,
+			cashTickers
 		})
 			.then((saved) => {
 				populateSettingsForm(saved);
 				setSettingsStatus('Settings saved.');
+				if (lastViewData && lastViewData.cashTickers.join(',') !== saved.cashTickers.join(',')) {
+					void loadBalances();
+				}
+				if (isBoxTabLoaded) void loadBoxTab();
 			})
 			.catch((error: unknown) => {
 				setSettingsStatus(error instanceof Error ? error.message : 'Failed to save settings.', true);
@@ -1784,7 +1807,10 @@ document.addEventListener('DOMContentLoaded', () => {
 			if (area === 'sync' && changes[AUTO_INVEST_SETTINGS_STORAGE_KEY]) {
 				const nextSettings = normalizeAutoInvestSettings(changes[AUTO_INVEST_SETTINGS_STORAGE_KEY].newValue);
 				populateSettingsForm(nextSettings);
-				if (lastViewData && lastViewData.cashCushion !== nextSettings.cashCushion) {
+				if (lastViewData && lastViewData.cashTickers.join(',') !== nextSettings.cashTickers.join(',')) {
+					void loadBalances();
+					if (isBoxTabLoaded) void loadBoxTab();
+				} else if (lastViewData && lastViewData.cashCushion !== nextSettings.cashCushion) {
 					lastViewData.cashCushion = nextSettings.cashCushion;
 					renderAccounts(lastViewData);
 				}

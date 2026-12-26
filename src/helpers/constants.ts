@@ -14,8 +14,11 @@ export const MSG_MODULE_SHOWN = 'IPM_MODULE_SHOWN';
 export const TW_SITE_ORIGIN = 'https://my.tastytrade.com';
 export const ACCOUNT_ORDER_STORAGE_KEY = 'twAccountOrder';
 
-export const TARGET_TICKERS = ['VBIL', 'SGOV', 'BIL'] as const;
-export const HOLDING_TICKERS = ['VBIL', 'BIL', 'SGOV'] as const;
+export const DEFAULT_CASH_TICKERS = ['BIL', 'SGOV', 'VBIL'] as const;
+export const TARGET_TICKERS = DEFAULT_CASH_TICKERS;
+export const HOLDING_TICKERS = DEFAULT_CASH_TICKERS;
+export const MAX_CASH_TICKERS = 12;
+export const CASH_TICKER_PATTERN = /^[A-Z][A-Z0-9.-]{0,9}$/;
 
 export const ACCOUNT_CHECK_ALARM_NAME = 'excess-cash-check';
 export const ACCOUNT_CHECK_INTERVAL_MINUTES = 0.5;

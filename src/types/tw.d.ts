@@ -286,6 +286,7 @@ export interface AutoInvestSettings {
 	cashCushion: number;
 	maxOrderQuantity: number;
 	maxOrderNotional: number;
+	cashTickers: string[];
 }
 
 export interface UncertainOrderRecord {

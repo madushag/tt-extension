@@ -175,6 +175,13 @@
 				<div id="settings-freq-hint" class="settings-hint">Minimum custom interval is 30 seconds. Chrome alarms are best-effort and may fire later than the requested time.</div>
 
 				<div class="order-inputs">
+					<label class="order-field" for="settings-cash-tickers">Cash Tickers
+						<input id="settings-cash-tickers" class="order-input" type="text" value="BIL, SGOV, VBIL" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+					</label>
+				</div>
+				<div class="settings-hint">Comma-separated symbols used to park cash. Defaults: BIL, SGOV, VBIL.</div>
+
+				<div class="order-inputs">
 					<label class="order-field">Cash Cushion ($)
 						<input id="settings-cash-cushion" class="order-input" type="number" min="0" step="50" value="500" />
 					</label>

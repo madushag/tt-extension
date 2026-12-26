@@ -5,8 +5,7 @@ import {
 	BOX_DEFAULT_TARGET_FACE,
 	BOX_MIN_DTE,
 	BOX_ORDER_TAG,
-	BOX_PREFERRED_ROOT,
-	HOLDING_TICKERS
+	BOX_PREFERRED_ROOT
 } from './helpers/constants.js';
 import {
 	boxMarkPrice,
@@ -43,6 +42,7 @@ import {
 } from './helpers/tw-api.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
+import { getAutoInvestSettings, resolveCashTicker } from './helpers/settings.js';
 import { fetchTreasuryCurve, treasuryYieldForDte, type TreasuryCurve } from './helpers/treasury.js';
 import { createOrderDetailRow, formatCurrency, formatKnownCurrency, formatPercent, isMissingReceiverError } from './helpers/ui.js';
 import type {
@@ -112,7 +112,8 @@ const state = {
 	tickerQuotes: {} as TickerQuotes,
 	pricing: { mid: null, natural: null } as BoxPricing,
 	treasuryCurve: null as TreasuryCurve | null,
-	treasuryLoaded: false
+	treasuryLoaded: false,
+	cashTickers: [] as string[]
 };
 
 const expirationYields = new Map<string, number | null>();
@@ -143,16 +144,27 @@ function renderBenchmarkYield(): void {
 	els.benchmark.textContent = formatPercent(y);
 }
 
+function populateBenchmarkTickers(tickers: readonly string[]): void {
+	if (!els) return;
+	const previous = els.benchmarkTicker.value;
+	els.benchmarkTicker.replaceChildren();
+	for (const ticker of tickers) {
+		const option = document.createElement('option');
+		option.value = ticker;
+		option.textContent = ticker;
+		els.benchmarkTicker.appendChild(option);
+	}
+	els.benchmarkTicker.value = resolveCashTicker(previous, tickers);
+}
+
 async function loadSavedBenchmarkTicker(): Promise<void> {
 	if (!els) return;
 	try {
 		const result = await chrome.storage.sync.get(BOX_BENCHMARK_TICKER_STORAGE_KEY);
 		const saved = result[BOX_BENCHMARK_TICKER_STORAGE_KEY];
-		if (typeof saved === 'string' && (HOLDING_TICKERS as readonly string[]).includes(saved)) {
-			els.benchmarkTicker.value = saved;
-		}
+		els.benchmarkTicker.value = resolveCashTicker(typeof saved === 'string' ? saved : els.benchmarkTicker.value, state.cashTickers);
 	} catch {
-		// Ignore storage errors
+		els.benchmarkTicker.value = resolveCashTicker(els.benchmarkTicker.value, state.cashTickers);
 	}
 }
 
@@ -836,7 +848,7 @@ async function loadOpenBoxes(): Promise<void> {
 	try {
 		const twGet = createTabTwGet(state.tabId);
 		const [orders, positions] = await Promise.all([
-			fetchAllLiveOrders(twGet, state.accounts),
+			fetchAllLiveOrders(twGet, state.accounts, { cashTickers: state.cashTickers }),
 			fetchSpxOptionPositions(twGet, state.accounts)
 		]);
 		const openBoxes = matchOpenBoxes(positions);
@@ -949,11 +961,14 @@ export async function loadBoxTab(): Promise<void> {
 		state.tabId = tabId;
 
 		const twGet = createTabTwGet(tabId);
+		const settings = await getAutoInvestSettings();
+		state.cashTickers = settings.cashTickers;
+		populateBenchmarkTickers(state.cashTickers);
 		const [accounts, expirations, spot, tickerQuotes, treasuryCurve] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
 			fetchSpxExpirations(twGet),
 			fetchSpxSpot(twGet),
-			fetchTickerQuotes(twGet, HOLDING_TICKERS),
+			fetchTickerQuotes(twGet, state.cashTickers),
 			fetchTreasuryCurve().catch(() => null)
 		]);
 		state.accounts = accounts;

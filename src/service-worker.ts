@@ -3,13 +3,11 @@ import {
 	ACCOUNT_TICKER_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_SETTINGS_STORAGE_KEY,
-	AUTO_INVEST_TICKER,
 	AUTO_ORDER_TAG,
 	AUTO_TRADE_COOLDOWN_MS,
 	AUTO_TRADE_LOCKS_STORAGE_KEY,
 	CHROME_ALARM_MIN_INTERVAL_MS,
 	EXCESS_CASH_NOTIFY_THRESHOLD,
-	HOLDING_TICKERS,
 	IN_FLIGHT_ORDERS_STORAGE_KEY,
 	MSG_AUTO_TRADE_EXECUTED,
 	MSG_CLEAR_LOCAL_DATA,
@@ -35,7 +33,7 @@ import {
 	localRemove,
 	localSet
 } from './helpers/secure-storage.js';
-import { getAutoInvestSettings, getCheckIntervalMs } from './helpers/settings.js';
+import { getAutoInvestSettings, getCheckIntervalMs, resolveCashTicker } from './helpers/settings.js';
 import {
 	computeAutoTradeProposal,
 	createTabTwGet,
@@ -155,20 +153,27 @@ function limitPriceFor(proposal: AutoTradeProposal, quote: TickerQuote): number 
 	return price !== null && Number.isFinite(price) && price > 0 ? price : null;
 }
 
-function liveOrderConflicts(order: LiveOrderItem, proposal: AutoTradeProposal): boolean {
+function liveOrderConflicts(
+	order: LiveOrderItem,
+	proposal: AutoTradeProposal,
+	cashTickers: readonly string[]
+): boolean {
 	if (!order.statusKnown) return true;
 	if (order.source === AUTO_ORDER_TAG.source) return true;
 	const symbols = order.legs.map((leg) => leg.symbol);
 	if (symbols.includes(proposal.symbol)) return true;
-	return symbols.some((symbol) => (HOLDING_TICKERS as readonly string[]).includes(symbol));
+	return symbols.some((symbol) => cashTickers.includes(symbol));
 }
 
 function hasConflictingPendingOrder(
 	liveOrders: LiveOrderItem[],
 	accountNumber: string,
-	proposal: AutoTradeProposal
+	proposal: AutoTradeProposal,
+	cashTickers: readonly string[]
 ): boolean {
-	return liveOrders.some((order) => order.accountNumber === accountNumber && liveOrderConflicts(order, proposal));
+	return liveOrders.some(
+		(order) => order.accountNumber === accountNumber && liveOrderConflicts(order, proposal, cashTickers)
+	);
 }
 
 async function autoInvestStillEnabled(accountNumber: string): Promise<boolean> {
@@ -181,7 +186,8 @@ async function executeAutoTrade(
 	tabId: number,
 	account: AccountExcessCash,
 	proposal: AutoTradeProposal,
-	limitPrice: number
+	limitPrice: number,
+	cashTickers: readonly string[]
 ): Promise<void> {
 	const twPost = createTabTwPost(tabId);
 	const twGet = createTabTwGet(tabId);
@@ -235,8 +241,8 @@ async function executeAutoTrade(
 				return;
 			}
 
-			const latestOrders = await fetchAllLiveOrders(twGet, [account], { strict: true });
-			if (hasConflictingPendingOrder(latestOrders, account.accountNumber, proposal)) {
+			const latestOrders = await fetchAllLiveOrders(twGet, [account], { strict: true, cashTickers });
+			if (hasConflictingPendingOrder(latestOrders, account.accountNumber, proposal, cashTickers)) {
 				await clearInFlight(account.accountNumber);
 				return;
 			}
@@ -331,27 +337,28 @@ async function checkExcessCash(): Promise<void> {
 		let quotes: Record<string, TickerQuote | null>;
 		let liveOrders: LiveOrderItem[];
 		let holdingsByAccount: Map<string, SymbolPosition[]>;
+		let settings: Awaited<ReturnType<typeof getAutoInvestSettings>>;
 		try {
+			settings = await getAutoInvestSettings();
 			const [fetchedAccounts, fetchedQuotes] = await Promise.all([
 				fetchAllAccountExcessCash(twGet),
-				fetchTickerQuotes(twGet, HOLDING_TICKERS, { strict: true })
+				fetchTickerQuotes(twGet, settings.cashTickers, { strict: true })
 			]);
 			accounts = fetchedAccounts;
 			quotes = fetchedQuotes;
 			[liveOrders, holdingsByAccount] = await Promise.all([
-				fetchAllLiveOrders(twGet, accounts, { strict: true }),
-				fetchSymbolPositions(twGet, accounts, HOLDING_TICKERS, { strict: true })
+				fetchAllLiveOrders(twGet, accounts, { strict: true, cashTickers: settings.cashTickers }),
+				fetchSymbolPositions(twGet, accounts, settings.cashTickers, { strict: true })
 			]);
 			await reconcileUncertainOrders(twGet, accounts);
 		} catch {
 			return;
 		}
 
-		const [notified, autoInvest, accountTickers, settings, uncertain] = await Promise.all([
+		const [notified, autoInvest, accountTickers, uncertain] = await Promise.all([
 			getNotifiedAccounts(),
 			getAutoInvestAccounts(),
 			getAccountTickers(),
-			getAutoInvestSettings(),
 			getUncertainOrderMap()
 		]);
 		const now = Date.now();
@@ -361,7 +368,7 @@ async function checkExcessCash(): Promise<void> {
 			const key = account.accountNumber;
 			const blockedKey = `blocked-${key}`;
 			const isAutoInvest = Boolean(autoInvest[key]);
-			const ticker = accountTickers[key] || AUTO_INVEST_TICKER;
+			const ticker = resolveCashTicker(accountTickers[key], settings.cashTickers);
 
 			if (isAutoInvest) {
 				if (!account.balancesKnown || account.excessCashBalance === null) continue;
@@ -388,14 +395,14 @@ async function checkExcessCash(): Promise<void> {
 				}
 				delete notified[blockedKey];
 
-				if (!proposal || hasConflictingPendingOrder(liveOrders, key, proposal)) continue;
+				if (!proposal || hasConflictingPendingOrder(liveOrders, key, proposal, settings.cashTickers)) continue;
 				const proposalQuote = quotes[proposal.symbol];
 				if (!proposalQuote || proposalQuote.tradingHalted) continue;
 				if (!quoteIsFresh(proposalQuote.updatedAt, now)) continue;
 				if (!quoteSpreadAcceptable(proposalQuote.bid, proposalQuote.ask)) continue;
 				const limitPrice = limitPriceFor(proposal, proposalQuote);
 				if (limitPrice === null || (await isAutoTradeLocked(key))) continue;
-				await executeAutoTrade(tabId, account, proposal, limitPrice);
+				await executeAutoTrade(tabId, account, proposal, limitPrice, settings.cashTickers);
 				continue;
 			}
 
