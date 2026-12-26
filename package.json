@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "rimraf dist && tsc && node scripts/copy-static.mjs",
+    "test": "node --test tests/box-math.test.mjs tests/box-detection.test.mjs tests/order-safety.test.mjs tests/cash-path.test.mjs && node auto-invest-release-probes.mjs dist",
     "clean": "rimraf dist"
   }
 }

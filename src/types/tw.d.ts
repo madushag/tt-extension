@@ -60,6 +60,40 @@ export interface SymbolPosition {
 	closePrice: number | null;
 }
 
+export interface SpxOptionPosition {
+	accountNumber: string;
+	accountName: string;
+	symbol: string;
+	quantity: number;
+	averageOpenPrice: number | null;
+	expiration: string;
+	right: 'C' | 'P';
+	strike: number;
+	root: string;
+}
+
+export interface ParsedOccSymbol {
+	root: string;
+	expiration: string;
+	right: 'C' | 'P';
+	strike: number;
+}
+
+export interface DetectedBox {
+	direction: BoxDirection | 'close';
+	root: string;
+	expiration: string;
+	lowerStrike: number;
+	upperStrike: number;
+	quantity: number;
+	symbols: {
+		lowerCall: string;
+		upperCall: string;
+		lowerPut: string;
+		upperPut: string;
+	};
+}
+
 export type TwOrderType = 'Limit' | 'Market';
 export type TwTimeInForce = 'Day' | 'GTC' | 'Ext' | 'GTC Ext';
 export type TwOrderAction = 'Buy to Open' | 'Sell to Close';

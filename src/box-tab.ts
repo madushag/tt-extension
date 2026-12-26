@@ -9,28 +9,36 @@ import {
 	HOLDING_TICKERS
 } from './helpers/constants.js';
 import {
+	boxMarkPrice,
+	boxPositionPnl,
 	buildBoxOrder,
 	computeBoxPricing,
+	detectBoxOrder,
 	dryRunBoxOrder,
 	effectiveAnnualRate,
 	fetchOptionQuotes,
 	fetchSpxExpirations,
+	fetchSpxOptionPositions,
 	fetchSpxSpot,
 	impliedAnnualRate,
 	isRoundStrike,
 	isStrikeInRange,
+	matchOpenBoxes,
 	priceForAnnualRate,
+	remainingCalendarDte,
 	roundToTick,
 	selectBoxStrikes,
 	submitBoxOrder
 } from './helpers/box-api.js';
 import {
+	cancelOrder,
+	createTabTwDelete,
 	createTabTwGet,
 	createTabTwPost,
 	fetchAllAccountExcessCash,
+	fetchAllLiveOrders,
 	fetchTickerQuotes,
 	findTastytradeTabId,
-	hasBlockingWarnings,
 	TwAuthError
 } from './helpers/tw-api.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
@@ -41,6 +49,8 @@ import type {
 	BoxDirection,
 	BoxLegs,
 	BoxPricing,
+	DetectedBox,
+	LiveOrderItem,
 	OptionQuote,
 	SpxExpiration,
 	TickerQuotes,
@@ -50,7 +60,9 @@ import type {
 
 interface BoxElements {
 	status: HTMLElement;
+	layout: HTMLElement;
 	form: HTMLElement;
+	openList: HTMLElement;
 	spot: HTMLElement;
 	benchmark: HTMLElement;
 	benchmarkTicker: HTMLSelectElement;
@@ -85,6 +97,9 @@ interface CurrentBoxOrder {
 
 const DRY_RUN_DEBOUNCE_MS = 500;
 const TARGET_DEBOUNCE_MS = 500;
+const YIELD_SCAN_DEBOUNCE_MS = 500;
+const QUOTE_BATCH_SIZE = 40;
+const YIELD_DRY_RUN_CONCURRENCY = 3;
 
 const state = {
 	tabId: null as number | null,
@@ -96,10 +111,14 @@ const state = {
 	pricing: { mid: null, natural: null } as BoxPricing
 };
 
+const expirationYields = new Map<string, number | null>();
+
 let els: BoxElements | null = null;
 let dryRunTimer: number | undefined;
 let targetTimer: number | undefined;
+let yieldScanTimer: number | undefined;
 let dryRunSeq = 0;
+let yieldScanSeq = 0;
 let validatedOrder: { key: string; order: CurrentBoxOrder } | null = null;
 let isSubmitting = false;
 
@@ -137,7 +156,9 @@ function queryElements(): BoxElements | null {
 	const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 	const found: BoxElements = {
 		status: byId('box-status'),
+		layout: byId('box-layout'),
 		form: byId('box-form'),
+		openList: byId('box-open-list'),
 		spot: byId('box-spot'),
 		benchmark: byId('box-benchmark'),
 		benchmarkTicker: byId('box-benchmark-ticker'),
@@ -166,13 +187,13 @@ function setBoxStatus(message: string, isError = false): void {
 	if (!els) return;
 	els.status.textContent = message;
 	els.status.className = isError ? 'status status-error' : 'status';
-	els.form.classList.add('hidden');
+	els.layout.classList.add('hidden');
 }
 
 function showForm(): void {
 	if (!els) return;
 	els.status.classList.add('hidden');
-	els.form.classList.remove('hidden');
+	els.layout.classList.remove('hidden');
 }
 
 function renderPreviewMessage(message: string, variant: 'info' | 'error' | 'ok' = 'info'): void {
@@ -188,11 +209,155 @@ function renderPreviewMessage(message: string, variant: 'info' | 'error' | 'ok' 
 }
 
 function getDirection(): BoxDirection {
-	return els?.direction.value === 'lend' ? 'lend' : 'borrow';
+	return els?.direction.value === 'borrow' ? 'borrow' : 'lend';
 }
 
 function expirationKey(exp: SpxExpiration): string {
 	return `${exp.root}|${exp.date}`;
+}
+
+function formatDteLabel(dte: number): string {
+	const months = (dte * 12) / 365;
+	return `${dte}d / ${months.toFixed(1)}mo`;
+}
+
+function formatExpirationOption(exp: SpxExpiration): string {
+	const details = [exp.root, exp.settlementType, exp.expirationType].filter(Boolean).join(' · ');
+	const key = expirationKey(exp);
+	const yieldText = expirationYields.has(key) ? formatPercent(expirationYields.get(key) ?? null) : '…';
+	return `${exp.date} (${formatDteLabel(exp.dte)}) · ${yieldText} · ${details}`;
+}
+
+function visibleExpirations(): SpxExpiration[] {
+	if (!els) return [];
+	const includeWeeklies = els.includeWeeklies.checked;
+	return state.expirations.filter(
+		(e) => e.dte >= 1 && (includeWeeklies || e.root === BOX_PREFERRED_ROOT)
+	);
+}
+
+function refreshExpirationOptionLabels(): void {
+	if (!els) return;
+	for (const option of Array.from(els.expiration.options)) {
+		const exp = state.expirations.find((e) => expirationKey(e) === option.value);
+		if (exp) option.textContent = formatExpirationOption(exp);
+	}
+}
+
+function cancelExpirationYieldScan(): void {
+	yieldScanSeq += 1;
+	window.clearTimeout(yieldScanTimer);
+}
+
+async function fetchQuotesBatched(
+	twGet: ReturnType<typeof createTabTwGet>,
+	symbols: string[]
+): Promise<Map<string, OptionQuote>> {
+	const quotes = new Map<string, OptionQuote>();
+	const unique = [...new Set(symbols)];
+	for (let i = 0; i < unique.length; i += QUOTE_BATCH_SIZE) {
+		const batch = await fetchOptionQuotes(twGet, unique.slice(i, i + QUOTE_BATCH_SIZE));
+		for (const [symbol, quote] of batch) quotes.set(symbol, quote);
+	}
+	return quotes;
+}
+
+async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+	let index = 0;
+	const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+		while (index < items.length) {
+			const item = items[index];
+			index += 1;
+			await worker(item);
+		}
+	});
+	await Promise.all(runners);
+}
+
+async function scanExpirationYields(): Promise<void> {
+	if (!els || state.tabId === null || state.spot === null) return;
+
+	const seq = yieldScanSeq + 1;
+	yieldScanSeq = seq;
+
+	const accountNumber = els.account.value;
+	const direction = getDirection();
+	const target = Number.parseFloat(els.target.value);
+	const tif = els.tif.value as TwTimeInForce;
+	const visible = visibleExpirations();
+	const spot = state.spot;
+
+	expirationYields.clear();
+	refreshExpirationOptionLabels();
+
+	if (!accountNumber || !(target > 0) || visible.length === 0) {
+		for (const exp of visible) expirationYields.set(expirationKey(exp), null);
+		refreshExpirationOptionLabels();
+		return;
+	}
+
+	const plans: Array<{ exp: SpxExpiration; selection: NonNullable<ReturnType<typeof selectBoxStrikes>> }> = [];
+	const symbols: string[] = [];
+	for (const exp of visible) {
+		const selection = selectBoxStrikes(exp, spot, target);
+		if (!selection) {
+			expirationYields.set(expirationKey(exp), null);
+			continue;
+		}
+		plans.push({ exp, selection });
+		symbols.push(selection.lower.call, selection.upper.call, selection.lower.put, selection.upper.put);
+	}
+	refreshExpirationOptionLabels();
+
+	try {
+		const quotes = await fetchQuotesBatched(createTabTwGet(state.tabId), symbols);
+		if (seq !== yieldScanSeq) return;
+
+		const twPost = createTabTwPost(state.tabId);
+		await runPool(plans, YIELD_DRY_RUN_CONCURRENCY, async ({ exp, selection }) => {
+			if (seq !== yieldScanSeq) return;
+			const key = expirationKey(exp);
+			const legs = { lower: selection.lower, upper: selection.upper };
+			const mid = computeBoxPricing(legs, quotes, direction).mid;
+			const price = mid === null ? 0 : roundToTick(mid);
+			if (!(price > 0) || price >= selection.width) {
+				expirationYields.set(key, null);
+				refreshExpirationOptionLabels();
+				return;
+			}
+
+			try {
+				const order = buildBoxOrder(direction, legs, selection.quantity, price, tif, BOX_ORDER_TAG);
+				const result = await dryRunBoxOrder(twPost, accountNumber, order);
+				if (seq !== yieldScanSeq) return;
+				const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
+				const parsedFees = feesRaw ? Math.abs(Number.parseFloat(feesRaw)) : 0;
+				const fees = Number.isFinite(parsedFees) ? parsedFees : 0;
+				expirationYields.set(
+					key,
+					effectiveAnnualRate(price, fees, selection.width, selection.quantity, exp.dte, direction)
+				);
+			} catch {
+				if (seq !== yieldScanSeq) return;
+				expirationYields.set(key, null);
+			}
+			refreshExpirationOptionLabels();
+		});
+	} catch {
+		if (seq !== yieldScanSeq) return;
+		for (const { exp } of plans) {
+			const key = expirationKey(exp);
+			if (!expirationYields.has(key)) expirationYields.set(key, null);
+		}
+		refreshExpirationOptionLabels();
+	}
+}
+
+function scheduleExpirationYieldScan(): void {
+	window.clearTimeout(yieldScanTimer);
+	yieldScanTimer = window.setTimeout(() => {
+		void scanExpirationYields();
+	}, YIELD_SCAN_DEBOUNCE_MS);
 }
 
 function getSelectedExpiration(): SpxExpiration | undefined {
@@ -239,17 +404,13 @@ function populateAccounts(): void {
 function populateExpirations(): void {
 	if (!els) return;
 	const previous = els.expiration.value;
-	const includeWeeklies = els.includeWeeklies.checked;
-	const visible = state.expirations.filter(
-		(e) => e.dte >= 1 && (includeWeeklies || e.root === BOX_PREFERRED_ROOT)
-	);
+	const visible = visibleExpirations();
 
 	els.expiration.innerHTML = '';
 	for (const exp of visible) {
 		const option = document.createElement('option');
 		option.value = expirationKey(exp);
-		const details = [exp.root, exp.settlementType, exp.expirationType].filter(Boolean).join(' · ');
-		option.textContent = `${exp.date} (${exp.dte}d) · ${details}`;
+		option.textContent = formatExpirationOption(exp);
 		els.expiration.appendChild(option);
 	}
 
@@ -450,8 +611,6 @@ async function runDryRun(): Promise<boolean> {
 			els.preview.appendChild(warnBox);
 		}
 
-		if (hasBlockingWarnings(result)) return false;
-
 		validatedOrder = { key, order: current };
 		els.submit.disabled = false;
 		return true;
@@ -518,8 +677,254 @@ function autoSelectStrikes(): void {
 	void refreshQuotes(true);
 }
 
+interface OpenBoxRow {
+	kind: 'open' | 'pending';
+	accountNumber: string;
+	orderId: string | null;
+	canCancel: boolean;
+	accountName: string;
+	direction: DetectedBox['direction'];
+	root: string;
+	expiration: string;
+	lowerStrike: number;
+	upperStrike: number;
+	quantity: number;
+	dte: number | null;
+	status: string;
+	limitPrice: number | null;
+	openPrice: number | null;
+	markPrice: number | null;
+	symbols: DetectedBox['symbols'];
+	pnl: number | null;
+	yieldPct: number | null;
+	annualRate: number | null;
+}
+
+function formatStrike(strike: number): string {
+	return Number.isInteger(strike) ? String(strike) : strike.toString();
+}
+
+function formatOptionPrice(price: number): string {
+	return price.toFixed(2);
+}
+
+function parseOrderPrice(price: string | undefined): number | null {
+	if (!price) return null;
+	const parsed = Number.parseFloat(price);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function boxTitle(row: OpenBoxRow): string {
+	const side = row.direction === 'borrow' ? 'Borrow' : row.direction === 'close' ? 'Close' : 'Lend';
+	return `${side} ${row.root} ${formatStrike(row.lowerStrike)}/${formatStrike(row.upperStrike)} × ${row.quantity}`;
+}
+
+function dteForExpiration(expiration: string, root: string): number | null {
+	const match = state.expirations.find((entry) => entry.date === expiration && entry.root === root);
+	if (match) return match.dte;
+	return remainingCalendarDte(expiration);
+}
+
+function renderOpenBoxes(rows: OpenBoxRow[]): void {
+	if (!els) return;
+	els.openList.replaceChildren();
+	if (rows.length === 0) {
+		const empty = document.createElement('div');
+		empty.className = 'box-open-empty';
+		empty.textContent = 'No pending or open SPX boxes.';
+		els.openList.appendChild(empty);
+		return;
+	}
+
+	for (const row of rows) {
+		const item = document.createElement('div');
+		item.className = 'box-open-item';
+
+		const head = document.createElement('div');
+		head.className = 'box-open-item-head';
+
+		const title = document.createElement('div');
+		title.className = 'box-open-item-title';
+		title.textContent = boxTitle(row);
+		head.appendChild(title);
+
+		const meta = document.createElement('div');
+		meta.className = 'box-open-item-meta';
+
+		if (row.kind === 'pending' && row.canCancel && row.orderId) {
+			const cancelBtn = document.createElement('button');
+			cancelBtn.type = 'button';
+			cancelBtn.className = 'trade-action-btn trade-cancel-btn';
+			cancelBtn.textContent = 'Cancel';
+			cancelBtn.addEventListener('click', () => {
+				void cancelPendingBox(row.accountNumber, row.orderId as string, cancelBtn, meta);
+			});
+			head.appendChild(cancelBtn);
+		}
+		const dteLabel = row.dte === null ? '' : ` · ${row.dte} DTE`;
+		const priceLabel =
+			row.kind === 'pending' && row.limitPrice !== null
+				? ` · ${formatOptionPrice(row.limitPrice)}`
+				: row.openPrice !== null
+					? ` · open ${formatOptionPrice(row.openPrice)}`
+					: '';
+		meta.textContent = `${row.accountName} · ${row.expiration}${dteLabel} · ${row.status}${priceLabel}`;
+
+		const stats = document.createElement('div');
+		stats.className = 'box-open-item-stats';
+		const parts: string[] = [];
+		if (row.pnl !== null) {
+			const pnl = document.createElement('span');
+			pnl.className = row.pnl >= 0 ? 'box-open-pnl-pos' : 'box-open-pnl-neg';
+			pnl.textContent = `${row.pnl >= 0 ? '+' : '-'}${formatCurrency(Math.abs(row.pnl))}`;
+			stats.append(pnl);
+			if (row.yieldPct !== null) {
+				parts.push(`${row.yieldPct >= 0 ? '+' : ''}${formatPercent(row.yieldPct)} yield`);
+			}
+		} else if (row.annualRate !== null) {
+			parts.push(`${formatPercent(row.annualRate)} implied`);
+		}
+		if (row.markPrice !== null && row.kind === 'open') {
+			parts.push(`mark ${formatOptionPrice(row.markPrice)}`);
+		}
+		if (parts.length > 0) {
+			if (stats.childNodes.length > 0) stats.append(' · ');
+			stats.append(parts.join(' · '));
+		}
+
+		item.append(head, meta);
+		if (stats.childNodes.length > 0) item.append(stats);
+		els.openList.appendChild(item);
+	}
+}
+
+async function cancelPendingBox(
+	accountNumber: string,
+	orderId: string,
+	cancelBtn: HTMLButtonElement,
+	meta: HTMLElement
+): Promise<void> {
+	if (state.tabId === null) return;
+	cancelBtn.disabled = true;
+	cancelBtn.textContent = 'Cancelling...';
+	try {
+		await cancelOrder(createTabTwDelete(state.tabId), accountNumber, orderId);
+		await loadOpenBoxes();
+	} catch (error) {
+		cancelBtn.disabled = false;
+		cancelBtn.textContent = 'Cancel';
+		meta.textContent = error instanceof Error ? error.message : 'Cancel failed';
+	}
+}
+
+async function loadOpenBoxes(): Promise<void> {
+	if (!els || state.tabId === null || state.accounts.length === 0) return;
+	els.openList.replaceChildren();
+	const loading = document.createElement('div');
+	loading.className = 'box-open-empty';
+	loading.textContent = 'Loading pending and open boxes...';
+	els.openList.appendChild(loading);
+
+	try {
+		const twGet = createTabTwGet(state.tabId);
+		const [orders, positions] = await Promise.all([
+			fetchAllLiveOrders(twGet, state.accounts),
+			fetchSpxOptionPositions(twGet, state.accounts)
+		]);
+		const openBoxes = matchOpenBoxes(positions);
+		const pendingOrders: Array<{ order: LiveOrderItem; box: DetectedBox }> = [];
+		for (const order of orders) {
+			const box = detectBoxOrder(order);
+			if (box) pendingOrders.push({ order, box });
+		}
+
+		const symbols = [
+			...openBoxes.flatMap((box) => Object.values(box.symbols)),
+			...pendingOrders.flatMap(({ box }) => Object.values(box.symbols))
+		];
+		let quotes = new Map<string, OptionQuote>();
+		if (symbols.length > 0) {
+			try {
+				quotes = await fetchQuotesBatched(twGet, symbols);
+			} catch {
+				quotes = new Map();
+			}
+		}
+
+		const rows: OpenBoxRow[] = [];
+		for (const { order, box } of pendingOrders) {
+			const dte = dteForExpiration(box.expiration, box.root);
+			const limitPrice = parseOrderPrice(order.price);
+			rows.push({
+				kind: 'pending',
+				accountNumber: order.accountNumber,
+				orderId: order.id,
+				canCancel: order.statusKnown && order.status !== 'Cancel Requested',
+				accountName: order.accountName,
+				direction: box.direction,
+				root: box.root,
+				expiration: box.expiration,
+				lowerStrike: box.lowerStrike,
+				upperStrike: box.upperStrike,
+				quantity: box.quantity,
+				dte,
+				status: order.status,
+				limitPrice,
+				openPrice: null,
+				markPrice: boxMarkPrice(box, quotes),
+				symbols: box.symbols,
+				pnl: null,
+				yieldPct: null,
+				annualRate:
+					box.direction !== 'close' && limitPrice !== null && dte !== null
+						? impliedAnnualRate(limitPrice, box.upperStrike - box.lowerStrike, dte)
+						: null
+			});
+		}
+
+		for (const box of openBoxes) {
+			const dte = dteForExpiration(box.expiration, box.root);
+			const mark = boxMarkPrice(box, quotes);
+			const { pnl, yieldPct } = boxPositionPnl(box.direction, box.openPrice, mark, box.quantity);
+			rows.push({
+				kind: 'open',
+				accountNumber: box.accountNumber,
+				orderId: null,
+				canCancel: false,
+				accountName: box.accountName,
+				direction: box.direction,
+				root: box.root,
+				expiration: box.expiration,
+				lowerStrike: box.lowerStrike,
+				upperStrike: box.upperStrike,
+				quantity: box.quantity,
+				dte,
+				status: 'Open',
+				limitPrice: null,
+				openPrice: box.openPrice,
+				markPrice: mark,
+				symbols: box.symbols,
+				pnl,
+				yieldPct,
+				annualRate: null
+			});
+		}
+
+		renderOpenBoxes(rows);
+	} catch (err) {
+		if (!els) return;
+		els.openList.replaceChildren();
+		const empty = document.createElement('div');
+		empty.className = 'box-open-empty';
+		empty.textContent = err instanceof Error ? err.message : 'Could not load open boxes.';
+		els.openList.appendChild(empty);
+	}
+}
+
 export async function loadBoxTab(): Promise<void> {
 	if (!els) return;
+	cancelExpirationYieldScan();
+	expirationYields.clear();
 	setBoxStatus('Loading SPX option chain...');
 
 	try {
@@ -562,6 +967,7 @@ export async function loadBoxTab(): Promise<void> {
 		populateAccounts();
 		populateExpirations();
 		showForm();
+		void loadOpenBoxes();
 
 		const exp = getSelectedExpiration();
 		if (exp) populateStrikeSelects(exp);
@@ -570,6 +976,7 @@ export async function loadBoxTab(): Promise<void> {
 		} else {
 			autoSelectStrikes();
 		}
+		void scanExpirationYields();
 	} catch (error) {
 		if (error instanceof TwAuthError) {
 			setBoxStatus('Session expired. Log in to my.tastytrade.com.', true);
@@ -598,11 +1005,7 @@ async function submitOrder(): Promise<void> {
 	const twPost = createTabTwPost(state.tabId);
 	renderPreviewMessage('Re-checking and submitting box order...');
 	try {
-		const recheck = await dryRunBoxOrder(twPost, accountNumber, order);
-		if (hasBlockingWarnings(recheck)) {
-			renderPreviewMessage('Dry-run now returns warnings. Order not submitted; review and try again.', 'error');
-			return;
-		}
+		await dryRunBoxOrder(twPost, accountNumber, order);
 		const res = await submitBoxOrder(twPost, accountNumber, order);
 		const confirmed = parseConfirmedSubmit(res);
 		if (!confirmed) {
@@ -610,6 +1013,7 @@ async function submitOrder(): Promise<void> {
 			return;
 		}
 		renderPreviewMessage(`Order #${confirmed.orderId} (${confirmed.status})`, 'ok');
+		void loadOpenBoxes();
 	} catch (error) {
 		renderPreviewMessage(error instanceof Error ? error.message : 'Order submission failed.', 'error');
 	} finally {
@@ -624,18 +1028,24 @@ export function initBoxTab(): void {
 
 	ui.target.value = String(BOX_DEFAULT_TARGET_FACE);
 
-	ui.account.addEventListener('change', scheduleDryRun);
+	ui.account.addEventListener('change', () => {
+		scheduleDryRun();
+		scheduleExpirationYieldScan();
+	});
 	ui.direction.addEventListener('change', () => {
 		void refreshQuotes(true);
+		scheduleExpirationYieldScan();
 	});
 	ui.target.addEventListener('input', () => {
 		window.clearTimeout(targetTimer);
 		targetTimer = window.setTimeout(autoSelectStrikes, TARGET_DEBOUNCE_MS);
+		scheduleExpirationYieldScan();
 	});
 	ui.expiration.addEventListener('change', autoSelectStrikes);
 	ui.includeWeeklies.addEventListener('change', () => {
 		populateExpirations();
 		autoSelectStrikes();
+		scheduleExpirationYieldScan();
 	});
 	ui.lower.addEventListener('change', () => {
 		void refreshQuotes(true);

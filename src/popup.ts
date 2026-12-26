@@ -1,4 +1,5 @@
 import { initBoxTab, loadBoxTab } from './box-tab.js';
+import { detectBoxOrder } from './helpers/box-api.js';
 import { createOrderDetailRow, formatCurrency, formatKnownCurrency, isMissingReceiverError } from './helpers/ui.js';
 import {
 	ACCOUNT_ORDER_STORAGE_KEY,
@@ -46,7 +47,6 @@ import {
 	fetchTickerQuotes,
 	fetchTodayFilledOrders,
 	findTastytradeTabId,
-	hasBlockingWarnings,
 	submitEquityOrder,
 	TwAuthError
 } from './helpers/tw-api.js';
@@ -604,7 +604,6 @@ function renderOrderPanel(
 			const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
 			const rawWarnings = result.data?.warnings ?? [];
 			const warnings = rawWarnings.map((w) => w.message).filter((m): m is string => Boolean(m));
-			const hasBlockingWarning = hasBlockingWarnings(result);
 
 			const estUnitPrice = price ?? quote.price;
 			const tradeCost = qty * estUnitPrice;
@@ -638,11 +637,6 @@ function renderOrderPanel(
 				warnBox.className = 'order-warning-box';
 				warnBox.textContent = `! ${warningText}`;
 				previewEl.appendChild(warnBox);
-			}
-
-			if (hasBlockingWarning) {
-				confirmBtn.disabled = true;
-				return false;
 			}
 
 			validatedOrder = { key: key ?? '', qty, orderType, timeInForce, price };
@@ -712,7 +706,7 @@ function renderOrderPanel(
 				return;
 			}
 
-			const recheck = await dryRunEquityOrder(
+			await dryRunEquityOrder(
 				twPost,
 				account.accountNumber,
 				symbol,
@@ -723,11 +717,6 @@ function renderOrderPanel(
 				snapshot.price,
 				MANUAL_ORDER_TAG
 			);
-			if (hasBlockingWarnings(recheck)) {
-				previewEl.className = 'order-preview order-preview-error';
-				previewEl.textContent = 'Dry-run now returns warnings. Order not submitted.';
-				return;
-			}
 
 			const res = await submitEquityOrder(
 				twPost,
@@ -1221,18 +1210,20 @@ function renderAccountCard(
 				info.appendChild(top);
 				info.appendChild(sub);
 
+				const canCancel =
+					order.supportedCancel ||
+					(order.statusKnown && order.status !== 'Cancel Requested' && detectBoxOrder(order) !== null);
 				const cancelBtn = document.createElement('button');
 				cancelBtn.type = 'button';
 				cancelBtn.className = 'trade-action-btn trade-cancel-btn';
-				cancelBtn.textContent = order.supportedCancel ? 'Cancel' : 'Details';
+				cancelBtn.textContent = canCancel ? 'Cancel' : 'Details';
 				cancelBtn.addEventListener('click', async (event) => {
 					event.stopPropagation();
 					const details = `${legsText || `${order.action} ${order.quantity} ${order.symbol}`}\nStatus: ${order.status}\nOrder #${order.id}`;
-					if (!order.supportedCancel) {
+					if (!canCancel) {
 						window.alert(`This order is shown in full and is not cancelled from this panel.\n\n${details}`);
 						return;
 					}
-					if (!window.confirm(`Cancel this order?\n\n${details}`)) return;
 					cancelBtn.disabled = true;
 					cancelBtn.textContent = 'Cancelling...';
 					try {

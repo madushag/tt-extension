@@ -7,15 +7,21 @@ import {
 	BOX_UNDERLYING,
 	BOX_WIDTH_CANDIDATES
 } from './constants.js';
-import { assertValidDryRun, type TwGet, type TwPost } from './tw-api.js';
+import { assertValidDryRun, getTodayDateKey, type TwGet, type TwPost } from './tw-api.js';
+import { parseBrokerAmount, parsePositivePrice, requireItemsArray, requireRecord } from './tw-validate.js';
 import type {
+	AccountExcessCash,
 	BoxDirection,
 	BoxLegs,
 	BoxPricing,
 	BoxStrikeSelection,
+	DetectedBox,
+	LiveOrderItem,
 	OptionQuote,
 	OrderTag,
+	ParsedOccSymbol,
 	SpxExpiration,
+	SpxOptionPosition,
 	SpxStrike,
 	TwMultiLegOrderRequest,
 	TwOptionAction,
@@ -132,9 +138,16 @@ export async function fetchOptionQuotes(twGet: TwGet, symbols: string[]): Promis
 		const bid = toNumber(item.bid);
 		const ask = toNumber(item.ask);
 		const mid = toNumber(item.mid) ?? (bid !== null && ask !== null ? (bid + ask) / 2 : null);
-		quotes.set(item.symbol, { bid, ask, mid });
+		const quote = { bid, ask, mid };
+		quotes.set(item.symbol, quote);
+		const compact = item.symbol.replace(/\s+/g, '');
+		if (compact !== item.symbol) quotes.set(compact, quote);
 	}
 	return quotes;
+}
+
+function quoteForSymbol(quotes: Map<string, OptionQuote>, symbol: string): OptionQuote | undefined {
+	return quotes.get(symbol) ?? quotes.get(symbol.replace(/\s+/g, ''));
 }
 
 export function isRoundStrike(strike: number): boolean {
@@ -201,10 +214,10 @@ export function computeBoxPricing(
 	quotes: Map<string, OptionQuote>,
 	direction: BoxDirection
 ): BoxPricing {
-	const c1 = quotes.get(legs.lower.call);
-	const c2 = quotes.get(legs.upper.call);
-	const p1 = quotes.get(legs.lower.put);
-	const p2 = quotes.get(legs.upper.put);
+	const c1 = quoteForSymbol(quotes, legs.lower.call);
+	const c2 = quoteForSymbol(quotes, legs.upper.call);
+	const p1 = quoteForSymbol(quotes, legs.lower.put);
+	const p2 = quoteForSymbol(quotes, legs.upper.put);
 	if (!c1 || !c2 || !p1 || !p2) return { mid: null, natural: null };
 
 	const mid =
@@ -306,4 +319,250 @@ export async function submitBoxOrder(
 	order: TwMultiLegOrderRequest
 ): Promise<TwOrderSubmitResponse> {
 	return twPost<TwOrderSubmitResponse>(`/accounts/${encodeURIComponent(accountNumber)}/orders`, order);
+}
+
+const OCC_SYMBOL_RE = /^([A-Z]{1,6})(\d{6})([CP])(\d{8})$/;
+
+export function parseOccSymbol(symbol: string): ParsedOccSymbol | null {
+	const compact = symbol.replace(/\s+/g, '').toUpperCase();
+	const match = OCC_SYMBOL_RE.exec(compact);
+	if (!match) return null;
+	const root = match[1];
+	if (root !== 'SPX' && root !== 'SPXW') return null;
+	const yymmdd = match[2];
+	const expiration = `20${yymmdd.slice(0, 2)}-${yymmdd.slice(2, 4)}-${yymmdd.slice(4, 6)}`;
+	const strike = Number.parseInt(match[4], 10) / 1000;
+	if (!Number.isFinite(strike) || strike <= 0) return null;
+	return { root, expiration, right: match[3] as 'C' | 'P', strike };
+}
+
+export function remainingCalendarDte(expirationDate: string, today = getTodayDateKey()): number | null {
+	const start = Date.parse(`${today}T00:00:00Z`);
+	const end = Date.parse(`${expirationDate}T00:00:00Z`);
+	if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+	return Math.round((end - start) / 86_400_000);
+}
+
+function isBuyAction(action: string): boolean {
+	return action.startsWith('Buy');
+}
+
+function isSellAction(action: string): boolean {
+	return action.startsWith('Sell');
+}
+
+function detectBoxFromParsedLegs(
+	legs: Array<{ symbol: string; action: string; quantity: number; parsed: ParsedOccSymbol }>
+): DetectedBox | null {
+	if (legs.length !== 4) return null;
+	const root = legs[0].parsed.root;
+	const expiration = legs[0].parsed.expiration;
+	if (legs.some((leg) => leg.parsed.root !== root || leg.parsed.expiration !== expiration)) return null;
+
+	const strikes = [...new Set(legs.map((leg) => leg.parsed.strike))].sort((a, b) => a - b);
+	if (strikes.length !== 2) return null;
+	const [lowerStrike, upperStrike] = strikes;
+	const qty = Math.min(...legs.map((leg) => Math.abs(leg.quantity)));
+	if (!(qty > 0) || legs.some((leg) => Math.abs(leg.quantity) !== qty)) return null;
+
+	const find = (right: 'C' | 'P', strike: number) =>
+		legs.find((leg) => leg.parsed.right === right && leg.parsed.strike === strike);
+	const lowerCall = find('C', lowerStrike);
+	const upperCall = find('C', upperStrike);
+	const lowerPut = find('P', lowerStrike);
+	const upperPut = find('P', upperStrike);
+	if (!lowerCall || !upperCall || !lowerPut || !upperPut) return null;
+
+	const opening = legs.every((leg) => leg.action.endsWith('Open'));
+	const closing = legs.every((leg) => leg.action.endsWith('Close'));
+	let direction: DetectedBox['direction'] | null = null;
+	if (
+		isBuyAction(lowerCall.action) &&
+		isSellAction(upperCall.action) &&
+		isBuyAction(upperPut.action) &&
+		isSellAction(lowerPut.action)
+	) {
+		direction = opening ? 'lend' : closing ? 'close' : 'lend';
+	} else if (
+		isSellAction(lowerCall.action) &&
+		isBuyAction(upperCall.action) &&
+		isSellAction(upperPut.action) &&
+		isBuyAction(lowerPut.action)
+	) {
+		direction = opening ? 'borrow' : closing ? 'close' : 'borrow';
+	}
+	if (!direction) return null;
+
+	return {
+		direction,
+		root,
+		expiration,
+		lowerStrike,
+		upperStrike,
+		quantity: qty,
+		symbols: {
+			lowerCall: lowerCall.symbol,
+			upperCall: upperCall.symbol,
+			lowerPut: lowerPut.symbol,
+			upperPut: upperPut.symbol
+		}
+	};
+}
+
+export function detectBoxOrder(order: LiveOrderItem): DetectedBox | null {
+	const parsedLegs = [];
+	for (const leg of order.legs) {
+		const parsed = parseOccSymbol(leg.symbol);
+		if (!parsed) return null;
+		parsedLegs.push({ ...leg, parsed });
+	}
+	return detectBoxFromParsedLegs(parsedLegs);
+}
+
+export async function fetchSpxOptionPositions(
+	twGet: TwGet,
+	accounts: AccountExcessCash[]
+): Promise<SpxOptionPosition[]> {
+	const perAccount = await Promise.all(
+		accounts.map(async (account) => {
+			const payload = await twGet<unknown>(`/accounts/${encodeURIComponent(account.accountNumber)}/positions`);
+			const items = requireItemsArray(payload, 'Positions');
+			const positions: SpxOptionPosition[] = [];
+			for (const itemUnknown of items) {
+				const item = requireRecord(itemUnknown, 'Position');
+				const symbol = typeof item.symbol === 'string' ? item.symbol : '';
+				const parsed = parseOccSymbol(symbol);
+				if (!parsed) continue;
+				const qtyParsed = parseBrokerAmount(item.quantity);
+				if (qtyParsed.kind !== 'value' || qtyParsed.value === 0) continue;
+				const direction = typeof item['quantity-direction'] === 'string' ? item['quantity-direction'] : '';
+				if (direction === 'Zero') continue;
+				const sign = direction === 'Short' || qtyParsed.value < 0 ? -1 : 1;
+				positions.push({
+					accountNumber: account.accountNumber,
+					accountName: account.accountName,
+					symbol,
+					quantity: sign * Math.abs(qtyParsed.value),
+					averageOpenPrice: parsePositivePrice(item['average-open-price']),
+					expiration: parsed.expiration,
+					right: parsed.right,
+					strike: parsed.strike,
+					root: parsed.root
+				});
+			}
+			return positions;
+		})
+	);
+	return perAccount.flat();
+}
+
+export function matchOpenBoxes(positions: SpxOptionPosition[]): Array<DetectedBox & {
+	accountNumber: string;
+	accountName: string;
+	openPrice: number | null;
+}> {
+	const groups = new Map<string, SpxOptionPosition[]>();
+	for (const position of positions) {
+		const key = `${position.accountNumber}|${position.root}|${position.expiration}`;
+		const group = groups.get(key) ?? [];
+		group.push(position);
+		groups.set(key, group);
+	}
+
+	const boxes: Array<DetectedBox & { accountNumber: string; accountName: string; openPrice: number | null }> = [];
+	for (const group of groups.values()) {
+		const remaining = group.map((position) => ({ ...position }));
+		const strikes = [...new Set(remaining.map((position) => position.strike))].sort((a, b) => a - b);
+		for (let i = 0; i < strikes.length; i++) {
+			for (let j = i + 1; j < strikes.length; j++) {
+				const lowerStrike = strikes[i];
+				const upperStrike = strikes[j];
+				const find = (right: 'C' | 'P', strike: number) =>
+					remaining.find((position) => position.right === right && position.strike === strike && position.quantity !== 0);
+				const lowerCall = find('C', lowerStrike);
+				const upperCall = find('C', upperStrike);
+				const lowerPut = find('P', lowerStrike);
+				const upperPut = find('P', upperStrike);
+				if (!lowerCall || !upperCall || !lowerPut || !upperPut) continue;
+
+				const longBox =
+					lowerCall.quantity > 0 && upperCall.quantity < 0 && upperPut.quantity > 0 && lowerPut.quantity < 0;
+				const shortBox =
+					lowerCall.quantity < 0 && upperCall.quantity > 0 && upperPut.quantity < 0 && lowerPut.quantity > 0;
+				if (!longBox && !shortBox) continue;
+
+				const quantity = Math.min(
+					Math.abs(lowerCall.quantity),
+					Math.abs(upperCall.quantity),
+					Math.abs(lowerPut.quantity),
+					Math.abs(upperPut.quantity)
+				);
+				if (!(quantity > 0)) continue;
+
+				const openPrice =
+					lowerCall.averageOpenPrice !== null &&
+					upperCall.averageOpenPrice !== null &&
+					lowerPut.averageOpenPrice !== null &&
+					upperPut.averageOpenPrice !== null
+						? lowerCall.averageOpenPrice -
+							upperCall.averageOpenPrice +
+							(upperPut.averageOpenPrice - lowerPut.averageOpenPrice)
+						: null;
+
+				boxes.push({
+					direction: longBox ? 'lend' : 'borrow',
+					root: lowerCall.root,
+					expiration: lowerCall.expiration,
+					lowerStrike,
+					upperStrike,
+					quantity,
+					accountNumber: lowerCall.accountNumber,
+					accountName: lowerCall.accountName,
+					openPrice: openPrice !== null && openPrice > 0 ? openPrice : null,
+					symbols: {
+						lowerCall: lowerCall.symbol,
+						upperCall: upperCall.symbol,
+						lowerPut: lowerPut.symbol,
+						upperPut: upperPut.symbol
+					}
+				});
+
+				lowerCall.quantity += longBox ? -quantity : quantity;
+				upperCall.quantity += longBox ? quantity : -quantity;
+				upperPut.quantity += longBox ? -quantity : quantity;
+				lowerPut.quantity += longBox ? quantity : -quantity;
+			}
+		}
+	}
+	return boxes;
+}
+
+export function boxMarkPrice(box: DetectedBox, quotes: Map<string, OptionQuote>): number | null {
+	return computeBoxPricing(
+		{
+			lower: { strike: box.lowerStrike, call: box.symbols.lowerCall, put: box.symbols.lowerPut },
+			upper: { strike: box.upperStrike, call: box.symbols.upperCall, put: box.symbols.upperPut }
+		},
+		quotes,
+		box.direction === 'borrow' ? 'borrow' : 'lend'
+	).mid;
+}
+
+export function boxPositionPnl(
+	direction: DetectedBox['direction'],
+	openPrice: number | null,
+	markPrice: number | null,
+	quantity: number
+): { pnl: number | null; yieldPct: number | null } {
+	if (openPrice === null || markPrice === null || !(openPrice > 0) || !(quantity > 0)) {
+		return { pnl: null, yieldPct: null };
+	}
+	const multiplier = BOX_CONTRACT_MULTIPLIER * quantity;
+	if (direction === 'lend') {
+		return { pnl: (markPrice - openPrice) * multiplier, yieldPct: markPrice / openPrice - 1 };
+	}
+	if (direction === 'borrow') {
+		return { pnl: (openPrice - markPrice) * multiplier, yieldPct: (openPrice - markPrice) / openPrice };
+	}
+	return { pnl: null, yieldPct: null };
 }
