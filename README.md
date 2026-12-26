@@ -2,6 +2,8 @@
 
 An **unofficial, community-built** Chrome extension for managing idle cash across your tastytrade accounts directly inside the tastytrade web platform (`my.tastytrade.com`). It is not affiliated with, endorsed by, or supported by tastytrade.
 
+New here? Start with the [User Guide](USER_GUIDE.md). It walks through every screen and explains what each control means.
+
 It integrates into the tastytrade web interface in two ways:
 - **Embedded "Cash" sidebar module** — adds a **Cash** item, marked with a green **EXT** badge, to the left navigation bar on `my.tastytrade.com` that opens in the center pane.
 - **Chrome Side Panel** — click the extension icon in Chrome's toolbar to open it alongside any tab.
