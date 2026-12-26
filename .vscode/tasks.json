@@ -8,6 +8,12 @@
 			"problemMatcher": []
 		},
 		{
+			"label": "bump minor version",
+			"type": "shell",
+			"command": "node scripts/bump-minor.mjs",
+			"problemMatcher": []
+		},
+		{
 			"label": "npm run build",
 			"type": "shell",
 			"command": "npm run build",
@@ -16,20 +22,21 @@
 		{
 			"label": "zip chrome webstore package",
 			"type": "shell",
-			"command": "Compress-Archive -Path dist\\* -DestinationPath cash-manager-v0.1.0.zip -Force",
+			"command": "node scripts/zip-webstore.mjs",
 			"problemMatcher": []
 		},
 		{
 			"label": "package chrome webstore",
 			"dependsOn": [
 				"npm ci",
+				"bump minor version",
 				"npm run build",
 				"zip chrome webstore package"
 			],
 			"dependsOrder": "sequence",
 			"group": "build",
 			"problemMatcher": [],
-			"detail": "npm ci && npm run build && Compress-Archive dist to cash-manager-v0.1.0.zip"
+			"detail": "npm ci && bump minor version && npm run build && zip dist to cash-manager-v<version>.zip"
 		}
 	]
 }
