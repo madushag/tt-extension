@@ -58,6 +58,12 @@ Screenshots in this guide use **sample accounts and sample numbers**. Your real 
     - [Buying and selling](#buying-and-selling)
     - [Order type and size](#order-type-and-size)
   - [Stopping it](#stopping-it)
+  - [Safeguards](#safeguards)
+    - [Incomplete data](#incomplete-data)
+    - [Duplicate-order protection](#duplicate-order-protection)
+    - [Cooldown](#cooldown)
+    - [Unconfirmed submissions](#unconfirmed-submissions)
+    - [Dry-run check](#dry-run-check)
   - [Idle-cash notifications](#idle-cash-notifications)
 - [SPX Box](#spx-box)
   - [Borrow and lend](#borrow-and-lend)
@@ -184,7 +190,7 @@ The bar at the top adds up **all** of your accounts.
 
 #### Excess cash is an estimate
 
-**Excess cash is an estimate.** It is not withdrawable cash, and it is not a full buying-power figure. If tastytrade does not return a usable number, Cash Manager shows **Unknown**.
+**Excess cash is an estimate.** It is not withdrawable cash, not all-margin availability, and not a full buying-power figure. If tastytrade does not return a usable number, Cash Manager shows **Unknown**.
 
 ### Each account card
 
@@ -272,7 +278,7 @@ A **dry-run** is a practice check with tastytrade. It estimates fees and buying 
 
 Auto-Invest is optional and off by default.
 
-> **Warning:** Auto-Invest can send **real, live orders** without asking you to confirm each one. Use it only if you understand that risk.
+> **Warning:** Auto-Invest can send **real, live orders** without asking you to confirm each one. Risks include unexpected fills, wide bid/ask spreads, settlement or margin interactions, API changes, and software bugs. Use it only if you understand those risks. You are responsible for monitoring your accounts, open orders, and positions.
 
 ### Turning it on
 
@@ -280,17 +286,17 @@ Tick **Auto-Invest** on one account, read the warning dialog, tick the acknowled
 
 ![Enable Auto-Invest confirmation](screenshots/07-auto-invest-dialog.png)
 
-Auto-Invest is saved on **this computer only**. Turning it on in one Chrome profile does not turn it on everywhere. Turning it on in two places can still create overlapping orders.
+Auto-Invest is saved on **this computer only**. Turning it on in one Chrome profile does not turn it on everywhere. Each device needs its own consent. Turning it on in two places can still create overlapping orders. Before each automatic write, Cash Manager re-reads pending broker orders.
 
 ### What it does
 
 #### When it runs
 
-While a logged-in tastytrade tab is open, Cash Manager checks accounts on the schedule in Settings. Automatic orders run only during regular U.S. market hours, weekdays 9:30 a.m. to 4:00 p.m. Eastern.
+While a logged-in tastytrade tab is open, Cash Manager checks accounts on the schedule in Settings. The default is once a day. Chrome’s timers are best-effort, so a check can happen later than the time you chose. Automatic orders run only during regular U.S. market hours, weekdays 9:30 a.m. to 4:00 p.m. Eastern.
 
 #### Buying and selling
 
-If estimated excess cash is above $1,000, it may buy the selected cash ETF, leaving the cash cushion uninvested. If estimated excess cash is negative, it may sell cash-ETF shares to restore the cushion.
+If estimated excess cash is above $1,000, it may buy the selected cash ETF, leaving the cash cushion uninvested. The buy is sized from the current ask plus estimated dry-run fees. If estimated excess cash is negative, it may sell cash-ETF shares at the current bid to restore the cushion.
 
 #### Order type and size
 
@@ -301,6 +307,30 @@ Automatic orders are Day Limit orders. Buys use the current ask. Sells use the c
 When Auto-Invest is on, the yellow banner at the top shows **Stop all Auto-Invest**. Stop prevents new automatic orders. It does not cancel orders already sent to tastytrade. Check working orders on tastytrade if you need them cancelled.
 
 You can also untick **Auto-Invest** on a single account.
+
+### Safeguards
+
+Auto-Invest skips an order rather than guessing when something looks incomplete or unsafe.
+
+#### Incomplete data
+
+Missing or malformed balances, positions, live orders, quotes, or dry-run results block automatic orders.
+
+#### Duplicate-order protection
+
+No automatic order is placed while the account has a pending order that includes a configured cash ticker, a live order whose status is unknown, or any pending order previously placed by Auto-Invest.
+
+#### Cooldown
+
+Each account waits at least **15 minutes** before Auto-Invest submits another order. The cooldown is a minimum delay. It does not prove that a second order cannot happen.
+
+#### Unconfirmed submissions
+
+If tastytrade does not return a confirmed order ID and status, Cash Manager records the result as unknown. Further orders for that account stay blocked until broker data confirms the order, or you mark it reconciled.
+
+#### Dry-run check
+
+A tastytrade dry-run must return a usable preview with buying-power and fee data. Blocking warnings, or a preview that cannot be verified, prevent submission.
 
 ### Idle-cash notifications
 
@@ -324,7 +354,7 @@ Work from top to bottom: Position, Strikes, Price, then Review.
 
 ### Market row
 
-At the top, **SPX** is the current index level. **Benchmark** is a cash ETF used as a yield comparison, such as VBIL, and **yield** is that ETF’s current dividend yield. Compare it with the box rate.
+At the top, **SPX** is the current index level. **Benchmark** is a cash ETF used as a yield comparison, such as VBIL, and **yield** is that ETF’s current dividend yield. Compare it with the box rate. Your benchmark choice is saved.
 
 ### 1. Position
 
@@ -368,7 +398,7 @@ A star next to a strike means it is a round strike, usually a multiple of 500. R
 
 #### Auto-select best strikes
 
-**Auto-select best strikes** picks strikes that fit your face value, preferring round strikes around the current SPX level.
+**Auto-select best strikes** picks strikes that fit your face value, preferring round strikes around the current SPX level and aiming to keep the number of legs and fees down. You can still pick Lower Strike, Upper Strike, and Qty yourself.
 
 ### 3. Price
 
@@ -400,7 +430,7 @@ The dry-run then lists the four option legs, your limit, estimated fees, and **B
 
 #### Submit Box Order
 
-**Submit Box Order** sends the order. It stays disabled until a successful dry-run matches the current inputs. If you change any input, the preview is discarded and Submit will check the order again instead of sending a stale one.
+**Submit Box Order** sends the exact order shown in the latest successful preview. It stays disabled until that preview matches the current inputs. If you change any input, the preview is discarded and Submit will check the order again instead of sending a stale one. Immediately before submission, Cash Manager dry-runs the same order once more. If tastytrade does not return an order ID, the result is treated as unknown, not as success.
 
 ### Pending & open SPX boxes
 
@@ -414,9 +444,11 @@ The right-hand column lists boxes that are still working or already open. Each i
 
 Click **Save Settings** after you make changes.
 
+These preferences can sync through Chrome sync. They do not include account numbers or other account-specific data.
+
 ### Check frequency
 
-**Auto-Invest Check Frequency** controls how often background checks run: once a day, once a week, or a custom interval. Custom uses **Every** and **Unit**. The shortest custom interval is 30 seconds.
+**Auto-Invest Check Frequency** controls how often background checks run: once a day, once a week, or a custom interval. Custom uses **Every** and **Unit**, in seconds, minutes, or days. The shortest custom interval is 30 seconds, which is Chrome’s minimum alarm interval.
 
 ### Cash tickers
 
@@ -452,7 +484,7 @@ If **Submit Trade** or **Submit Box Order** stays disabled, the dry-run has not 
 
 ### Auto-Invest and the sidebar
 
-If Auto-Invest did nothing, it may be outside market hours, inside the 15-minute cooldown, blocked by a pending cash-ETF order, or missing fresh quotes. If there is no **Cash** item in the sidebar, confirm the extension is enabled, then reload my.tastytrade.com.
+If Auto-Invest did nothing, it may be outside market hours, inside the 15-minute cooldown, blocked by incomplete data, a pending cash-ETF order, an unconfirmed earlier submission, a failed dry-run, or missing fresh quotes. If there is no **Cash** item in the sidebar, confirm the extension is enabled, then reload my.tastytrade.com.
 
 ---
 
