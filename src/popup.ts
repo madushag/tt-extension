@@ -1,6 +1,6 @@
 import { initBoxTab, loadBoxTab } from './box-tab.js';
 import { detectBoxOrder } from './helpers/box-api.js';
-import { createOrderDetailRow, formatCurrency, formatKnownCurrency, isMissingReceiverError } from './helpers/ui.js';
+import { createHelpLink, createOrderDetailRow, formatCurrency, formatKnownCurrency, isMissingReceiverError, wireHelpTips } from './helpers/ui.js';
 import {
 	ACCOUNT_ORDER_STORAGE_KEY,
 	ACCOUNT_TICKER_STORAGE_KEY,
@@ -227,7 +227,13 @@ async function refreshAutoInvestBanner(): Promise<void> {
 	renderAutoInvestBanner(await getAutoInvestAccounts());
 }
 
-function createMetricRow(label: string, value: number | null, isHighlight = false, isWarning = false): HTMLDivElement {
+function createMetricRow(
+	label: string,
+	value: number | null,
+	isHighlight = false,
+	isWarning = false,
+	helpKey?: string
+): HTMLDivElement {
 	const row = document.createElement('div');
 	row.className = 'metric-row';
 	if (isHighlight) {
@@ -239,7 +245,12 @@ function createMetricRow(label: string, value: number | null, isHighlight = fals
 	if (value === null) row.classList.add('metric-unknown');
 
 	const labelEl = document.createElement('span');
-	labelEl.textContent = label;
+	if (helpKey) {
+		labelEl.className = 'metric-label';
+		labelEl.append(label, createHelpLink(helpKey));
+	} else {
+		labelEl.textContent = label;
+	}
 
 	const valueEl = document.createElement('span');
 	valueEl.className = 'metric-value';
@@ -344,6 +355,7 @@ function renderOrderPanel(
 	headerAccent.textContent = `${defaultQty} ${symbol} ${sideLabel}`;
 	header.appendChild(headerPrefix);
 	header.appendChild(headerAccent);
+	header.appendChild(createHelpLink('order-ticket'));
 	panel.appendChild(header);
 
 	const inputsRow = document.createElement('div');
@@ -842,7 +854,13 @@ function renderAccountCard(
 	metricsGroup.appendChild(createMetricRow('Futures Overnight Margin', account.futuresOvernightMargin));
 	metricsGroup.appendChild(createMetricRow('Crypto Margin', account.cryptoMargin));
 	metricsGroup.appendChild(
-		createMetricRow('Excess Cash (est.)', account.excessCashBalance, true, isNegative || balancesUnknown)
+		createMetricRow(
+			'Excess Cash (est.)',
+			account.excessCashBalance,
+			true,
+			isNegative || balancesUnknown,
+			'excess-cash'
+		)
 	);
 	const estimateNote = document.createElement('div');
 	estimateNote.className = 'settings-hint';
@@ -858,6 +876,7 @@ function renderAccountCard(
 		if (!record) return;
 		uncertainEl.classList.remove('hidden');
 		uncertainEl.textContent = 'Unconfirmed order status. New orders are blocked until you reconcile. ';
+		uncertainEl.appendChild(createHelpLink('unconfirmed-order-status'));
 		const resolveBtn = document.createElement('button');
 		resolveBtn.type = 'button';
 		resolveBtn.className = 'trade-action-btn';
@@ -1051,6 +1070,7 @@ function renderAccountCard(
 	autoInvestRow.appendChild(autoLabel);
 	autoInvestRow.appendChild(tickerSelect);
 	autoInvestRow.appendChild(autoSuffix);
+	autoInvestRow.appendChild(createHelpLink('auto-invest-row'));
 	actionsGroup.appendChild(autoInvestRow);
 
 	const proposalContainer = document.createElement('div');
@@ -1135,6 +1155,7 @@ function renderAccountCard(
 				openOrderPanel(selectedTicker, 'Buy to Open', shares, quote);
 			});
 			rightGroup.appendChild(buyBtn);
+			rightGroup.appendChild(createHelpLink('buy-shares'));
 		}
 
 		row.appendChild(labelEl);
@@ -1190,7 +1211,7 @@ function renderAccountCard(
 		if (liveOrders.length > 0) {
 			const heading = document.createElement('div');
 			heading.className = 'account-trades-heading';
-			heading.textContent = `Pending Orders (${liveOrders.length})`;
+			heading.append(`Pending Orders (${liveOrders.length})`, createHelpLink('pending-orders'));
 			tradesBlock.appendChild(heading);
 
 			const twDelete = createTabTwDelete(tabId);
@@ -1251,7 +1272,7 @@ function renderAccountCard(
 		if (dailyTrades.length > 0) {
 			const heading = document.createElement('div');
 			heading.className = 'account-trades-heading';
-			heading.textContent = `Today's Trades (${dailyTrades.length})`;
+			heading.append(`Today's Trades (${dailyTrades.length})`, createHelpLink('todays-trades'));
 			tradesBlock.appendChild(heading);
 
 			for (const trade of dailyTrades) {
@@ -1429,6 +1450,9 @@ function renderSummaryCard(
 			labelEl.appendChild(createYearSelect());
 		} else {
 			labelEl.textContent = stat.label;
+			if (stat.label === 'Total Excess Cash (est.)') {
+				labelEl.appendChild(createHelpLink('summary-bar'));
+			}
 		}
 
 		const valueEl = document.createElement('span');
@@ -1771,6 +1795,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	if (new URLSearchParams(location.search).get('mode') === 'embedded') {
 		document.body.classList.add('embedded');
 	}
+	wireHelpTips();
 
 	const listEl = document.getElementById('accounts-list');
 	if (listEl) {

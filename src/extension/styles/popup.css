@@ -50,6 +50,86 @@ body {
 	cursor: default;
 }
 
+.header-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.help-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+	padding: 4px;
+	box-sizing: content-box;
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	color: #a1a1aa;
+	text-decoration: none;
+	background: transparent;
+	border: 1px solid #3f3f46;
+	border-radius: 999px;
+	vertical-align: middle;
+	cursor: pointer;
+}
+
+.help-tip {
+	max-inline-size: min(280px, calc(100vw - 16px));
+	padding: 8px 10px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: #e4e4e7;
+	background-color: #1b1b1f;
+	border: 1px solid #3c3c44;
+	border-radius: 4px;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.help-link:hover {
+	color: #e4e4e7;
+	border-color: #71717a;
+}
+
+.help-link:focus-visible {
+	outline: 2px solid #34c759;
+	outline-offset: 2px;
+}
+
+.order-field-name,
+.metric-label,
+.settings-label-row,
+.trades-heading-row,
+.consent-title-row,
+.box-title-row {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.metric-label {
+	min-inline-size: 0;
+}
+
+.settings-label-row,
+.consent-title-row,
+.box-title-row,
+.trades-heading-row {
+	display: flex;
+}
+
+.box-fieldset legend,
+.box-section-title,
+.box-open-title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
 .content {
 	padding: 10px 12px;
 }
@@ -137,6 +217,7 @@ body {
 .metric-row {
 	display: flex;
 	justify-content: space-between;
+	align-items: center;
 	padding: 3px 0;
 	color: #9ca3af;
 }
@@ -247,6 +328,10 @@ body {
 }
 
 .order-panel-header {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
 	font-size: 14px;
 	font-weight: 600;
 	color: #f4f4f5;
@@ -480,6 +565,7 @@ body {
 
 .order-actions {
 	display: flex;
+	align-items: center;
 	gap: 6px;
 }
 
@@ -612,6 +698,13 @@ body {
 	border-bottom: 1px solid #5c4614;
 }
 
+.auto-invest-banner-main {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-inline-size: 0;
+}
+
 .auto-invest-stop-btn {
 	flex-shrink: 0;
 	padding: 4px 10px;
@@ -651,6 +744,9 @@ body {
 }
 
 .consent-title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	margin-bottom: 4px;
 	font-size: 16px;
 	font-weight: 600;
@@ -688,6 +784,9 @@ body {
 }
 
 .account-trades-heading {
+	display: flex;
+	align-items: center;
+	gap: 4px;
 	font-size: 12px;
 	font-weight: 600;
 	color: #a1a1aa;
@@ -960,7 +1059,9 @@ body {
 
 .box-market-row {
 	display: flex;
+	align-items: center;
 	justify-content: space-between;
+	gap: 8px;
 	padding-bottom: 10px;
 	font-size: 13px;
 	color: #a1a1aa;
@@ -978,6 +1079,12 @@ body {
 	gap: 6px;
 	font-size: 12px;
 	color: #a1a1aa;
+}
+
+.box-checkbox label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	cursor: pointer;
 	user-select: none;
 }
@@ -995,14 +1102,28 @@ body {
 	gap: 6px;
 }
 
-.box-tips {
+.box-tips-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
 	margin-block-start: auto;
+}
+
+.box-tips {
+	flex: 1;
 	padding-block-start: 8px;
 	font-size: 12px;
 	color: #a1a1aa;
 }
 
+.box-tips-row .help-link {
+	margin-block-start: 6px;
+}
+
 .box-tips summary {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	cursor: pointer;
 	font-weight: 600;
 	color: #d4d4d8;
@@ -1035,6 +1156,9 @@ body {
 }
 
 .summary-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 	font-size: 11px;
 	color: #a1a1aa;
 	text-transform: uppercase;

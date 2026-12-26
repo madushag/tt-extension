@@ -12,11 +12,17 @@
 			Cash Manager
 			<span class="unofficial-badge" title="Community-built extension. Not affiliated with or endorsed by tastytrade.">Unofficial</span>
 		</h1>
-		<button id="refresh-btn" class="refresh-btn" type="button">Refresh</button>
+		<span class="header-actions">
+			<button type="button" class="help-link" data-help="help-marks">?</button>
+			<button id="refresh-btn" class="refresh-btn" type="button">Refresh</button>
+		</span>
 	</header>
 
 	<div id="auto-invest-banner" class="auto-invest-banner hidden" role="status">
-		<span id="auto-invest-banner-text"></span>
+		<span class="auto-invest-banner-main">
+			<span id="auto-invest-banner-text"></span>
+			<button type="button" class="help-link" data-help="auto-invest-banner">?</button>
+		</span>
 		<button id="auto-invest-stop-all" class="auto-invest-stop-btn" type="button">Stop all Auto-Invest</button>
 	</div>
 
@@ -48,63 +54,83 @@
 							</select>
 							yield <strong id="box-benchmark" class="box-market-value">--</strong>
 						</span>
+						<button type="button" class="help-link" data-help="market-row">?</button>
 					</div>
 
 					<fieldset class="box-fieldset">
-						<legend>1. Position</legend>
+						<legend>1. Position <button type="button" class="help-link" data-help="box-position">?</button></legend>
 						<div class="order-inputs">
-							<label class="order-field" for="box-account">Account
+							<label class="order-field" for="box-account">
+								<span class="order-field-name">Account</span>
 								<select id="box-account" class="order-select"></select>
 							</label>
 						</div>
 						<div class="order-inputs box-pair-row">
-							<label class="order-field" for="box-direction">Direction
+							<label class="order-field" for="box-direction">
+								<span class="order-field-name">Direction</span>
 								<select id="box-direction" class="order-select">
 									<option value="borrow">Borrow (sell box)</option>
 									<option value="lend" selected>Lend (buy box)</option>
 								</select>
 							</label>
-							<label class="order-field" for="box-target">Face Value at Expiry
+							<label class="order-field" for="box-target">
+								<span class="order-field-name">Face Value at Expiry</span>
 								<input id="box-target" class="order-input" type="number" min="1000" step="1000" />
 							</label>
 						</div>
 						<div class="order-inputs">
-							<label class="order-field" for="box-expiration">Expiration
+							<div class="order-field">
+								<span class="order-field-name">
+									<label for="box-expiration">Expiration</label>
+									<button type="button" class="help-link" data-help="expiration-dropdown">?</button>
+								</span>
 								<select id="box-expiration" class="order-select"></select>
-							</label>
+							</div>
 						</div>
-						<label class="box-checkbox" for="box-include-weeklies">
-							<input id="box-include-weeklies" type="checkbox" />
-							<span>Include SPXW (PM-settled weeklies)</span>
-						</label>
+						<div class="box-checkbox">
+							<label for="box-include-weeklies">
+								<input id="box-include-weeklies" type="checkbox" />
+								<span>Include SPXW (PM-settled weeklies)</span>
+							</label>
+							<button type="button" class="help-link" data-help="include-weeklies">?</button>
+						</div>
 					</fieldset>
 
 					<fieldset class="box-fieldset">
-						<legend>2. Strikes</legend>
+						<legend>2. Strikes <button type="button" class="help-link" data-help="box-strikes">?</button></legend>
 						<div class="order-inputs box-pair-row">
-							<label class="order-field" for="box-lower">Lower Strike
+							<label class="order-field" for="box-lower">
+								<span class="order-field-name">Lower Strike</span>
 								<select id="box-lower" class="order-select"></select>
 							</label>
-							<label class="order-field" for="box-upper">Upper Strike
+							<label class="order-field" for="box-upper">
+								<span class="order-field-name">Upper Strike</span>
 								<select id="box-upper" class="order-select"></select>
 							</label>
-							<label class="order-field box-qty-field" for="box-qty">Qty
+							<label class="order-field box-qty-field" for="box-qty">
+								<span class="order-field-name">Qty</span>
 								<input id="box-qty" class="order-input" type="number" min="1" step="1" />
 							</label>
 						</div>
-						<button id="box-auto-strikes" class="trade-action-btn box-auto-btn" type="button">Auto-select best strikes</button>
+						<span class="box-title-row">
+							<button id="box-auto-strikes" class="trade-action-btn box-auto-btn" type="button">Auto-select best strikes</button>
+							<button type="button" class="help-link" data-help="auto-select-strikes">?</button>
+						</span>
 					</fieldset>
 
 					<fieldset class="box-fieldset">
-						<legend>3. Price</legend>
+						<legend>3. Price <button type="button" class="help-link" data-help="box-price">?</button></legend>
 						<div class="order-inputs box-pair-row">
-							<label class="order-field" for="box-price">Limit Price
+							<label class="order-field" for="box-price">
+								<span class="order-field-name">Limit Price</span>
 								<input id="box-price" class="order-input" type="number" min="0" step="0.05" />
 							</label>
-							<label class="order-field" for="box-rate">Annual Rate %
+							<label class="order-field" for="box-rate">
+								<span class="order-field-name">Annual Rate %</span>
 								<input id="box-rate" class="order-input" type="number" step="0.01" />
 							</label>
-							<label class="order-field" for="box-tif">Time in Force
+							<label class="order-field" for="box-tif">
+								<span class="order-field-name">Time in Force</span>
 								<select id="box-tif" class="order-select">
 									<option value="Day">Day</option>
 									<option value="GTC">GTC</option>
@@ -117,6 +143,7 @@
 						</div>
 					</fieldset>
 
+					<div class="box-tips-row">
 					<details class="box-tips">
 						<summary>SPX box best practices</summary>
 						<ul>
@@ -130,10 +157,15 @@
 							<li>SPX options generally get Section 1256 (60/40) tax treatment; confirm with a tax advisor.</li>
 						</ul>
 					</details>
+					<button type="button" class="help-link" data-help="best-practices">?</button>
+					</div>
 				</div>
 
 				<section id="box-review" class="box-card box-review" aria-labelledby="box-review-title">
-					<h2 id="box-review-title" class="box-section-title">4. Review</h2>
+					<div class="box-title-row">
+						<h2 id="box-review-title" class="box-section-title">4. Review</h2>
+						<button type="button" class="help-link" data-help="box-review">?</button>
+					</div>
 					<div id="box-summary" class="order-details box-summary"></div>
 					<div id="box-preview" class="order-preview"></div>
 					<div class="order-actions">
@@ -142,7 +174,10 @@
 				</section>
 
 				<aside id="box-open-panel" class="box-card box-open-panel" aria-labelledby="box-open-title">
-					<h2 id="box-open-title" class="box-open-title">Pending &amp; open SPX boxes</h2>
+					<div class="box-title-row">
+						<h2 id="box-open-title" class="box-open-title">Pending &amp; open SPX boxes</h2>
+						<button type="button" class="help-link" data-help="open-boxes">?</button>
+					</div>
 					<div id="box-open-list" class="box-open-list"></div>
 				</aside>
 			</div>
@@ -151,20 +186,26 @@
 		<section id="tab-settings" class="tab-panel hidden" role="tabpanel">
 			<form id="settings-form" class="box-card settings-card">
 				<div class="order-inputs">
-					<label class="order-field">Auto-Invest Check Frequency
+					<div class="order-field">
+						<span class="order-field-name">
+							<label for="settings-freq-preset">Auto-Invest Check Frequency</label>
+							<button type="button" class="help-link" data-help="check-frequency">?</button>
+						</span>
 						<select id="settings-freq-preset" class="order-select">
 							<option value="daily">Once a day</option>
 							<option value="weekly">Once a week</option>
 							<option value="custom">Custom</option>
 						</select>
-					</label>
+					</div>
 				</div>
 
 				<div id="settings-custom-freq-row" class="order-inputs hidden">
-					<label class="order-field">Every
+					<label class="order-field">
+						<span class="order-field-name">Every</span>
 						<input id="settings-custom-value" class="order-input" type="number" min="1" step="1" value="30" />
 					</label>
-					<label class="order-field">Unit
+					<label class="order-field">
+						<span class="order-field-name">Unit</span>
 						<select id="settings-custom-unit" class="order-select">
 							<option value="seconds">Seconds</option>
 							<option value="minutes">Minutes</option>
@@ -175,24 +216,34 @@
 				<div id="settings-freq-hint" class="settings-hint">Minimum custom interval is 30 seconds. Chrome alarms are best-effort and may fire later than the requested time.</div>
 
 				<div class="order-inputs">
-					<label class="order-field" for="settings-cash-tickers">Cash Tickers
+					<div class="order-field">
+						<span class="order-field-name">
+							<label for="settings-cash-tickers">Cash Tickers</label>
+							<button type="button" class="help-link" data-help="cash-tickers">?</button>
+						</span>
 						<input id="settings-cash-tickers" class="order-input" type="text" value="BIL, SGOV, VBIL" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-					</label>
+					</div>
 				</div>
 				<div class="settings-hint">Comma-separated symbols used to park cash. Defaults: BIL, SGOV, VBIL.</div>
 
 				<div class="order-inputs">
-					<label class="order-field">Cash Cushion ($)
+					<div class="order-field">
+						<span class="order-field-name">
+							<label for="settings-cash-cushion">Cash Cushion ($)</label>
+							<button type="button" class="help-link" data-help="cash-cushion">?</button>
+						</span>
 						<input id="settings-cash-cushion" class="order-input" type="number" min="0" step="50" value="500" />
-					</label>
+					</div>
 				</div>
 				<div class="settings-hint">Minimum excess cash kept uninvested per account (default $500). Excess cash is an estimate: cash balance minus reported futures overnight and cryptocurrency margin requirements.</div>
 
 				<div class="order-inputs">
-					<label class="order-field">Max Auto Order Quantity
+					<label class="order-field">
+						<span class="order-field-name">Max Auto Order Quantity</span>
 						<input id="settings-max-qty" class="order-input" type="number" min="1" step="1" value="1000" />
 					</label>
-					<label class="order-field">Max Auto Order Notional ($)
+					<label class="order-field">
+						<span class="order-field-name">Max Auto Order Notional ($)</span>
 						<input id="settings-max-notional" class="order-input" type="number" min="100" step="100" value="25000" />
 					</label>
 				</div>
@@ -201,6 +252,7 @@
 				<div class="order-actions">
 					<button id="settings-save" class="order-btn order-btn-confirm" type="submit">Save Settings</button>
 					<button id="settings-clear-data" class="order-btn order-btn-secondary" type="button">Clear local data</button>
+					<button type="button" class="help-link" data-help="clear-local-data">?</button>
 				</div>
 				<div class="settings-hint">Clearing local data, logging out, or uninstalling does not cancel orders already sent to tastytrade.</div>
 				<div id="settings-status" class="settings-status"></div>
@@ -211,13 +263,17 @@
 	<footer class="footer">
 		<span class="footer-disclaimer">Unofficial extension · not affiliated with tastytrade</span>
 		<span class="footer-meta">
+			<a class="footer-support help-open" href="help.html" target="_blank" rel="noopener noreferrer">User guide</a>
 			<a class="footer-support" href="https://buymeacoffee.com/madushag" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
 			<span id="updated-at" class="updated-at"></span>
 		</span>
 	</footer>
 
 	<dialog id="privacy-dialog" class="consent-dialog" aria-labelledby="privacy-dialog-title">
-		<h1 id="privacy-dialog-title" class="consent-title">Privacy disclosure</h1>
+		<div class="consent-title-row">
+			<h1 id="privacy-dialog-title" class="consent-title">Privacy disclosure</h1>
+			<button type="button" class="help-link" data-help="privacy">?</button>
+		</div>
 		<p>Cash Manager reads brokerage data from your logged-in tastytrade session only after you agree. This includes account numbers and names, cash and margin balances, positions, orders, quotes, and order previews.</p>
 		<ul class="consent-list">
 			<li>Data is used to show cash information, preview or submit orders you request, and run optional Auto-Invest or idle-cash checks in the background.</li>
@@ -236,7 +292,10 @@
 	</dialog>
 
 	<dialog id="auto-invest-dialog" class="consent-dialog" aria-labelledby="auto-invest-dialog-title">
-		<h1 id="auto-invest-dialog-title" class="consent-title">Enable Auto-Invest?</h1>
+		<div class="consent-title-row">
+			<h1 id="auto-invest-dialog-title" class="consent-title">Enable Auto-Invest?</h1>
+			<button type="button" class="help-link" data-help="auto-invest-enable">?</button>
+		</div>
 		<p class="consent-account" id="auto-invest-dialog-account"></p>
 		<p>Auto-Invest submits <strong>real, live orders</strong> in this account from the background, without asking you to confirm each order.</p>
 		<ul class="consent-list">
