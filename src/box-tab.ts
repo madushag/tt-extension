@@ -83,6 +83,7 @@ interface BoxElements {
 	useNatural: HTMLButtonElement;
 	preview: HTMLElement;
 	submit: HTMLButtonElement;
+	review: HTMLElement;
 }
 
 interface CurrentBoxOrder {
@@ -178,7 +179,8 @@ function queryElements(): BoxElements | null {
 		useMid: byId('box-use-mid'),
 		useNatural: byId('box-use-natural'),
 		preview: byId('box-preview'),
-		submit: byId('box-submit')
+		submit: byId('box-submit'),
+		review: byId('box-review')
 	};
 	return Object.values(found).every(Boolean) ? found : null;
 }

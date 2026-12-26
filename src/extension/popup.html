@@ -36,10 +36,11 @@
 		<section id="tab-box" class="tab-panel hidden" role="tabpanel">
 			<div id="box-status" class="status">Loading SPX option chain...</div>
 			<div id="box-layout" class="box-layout hidden">
-				<div id="box-form" class="box-card">
+				<div id="box-form" class="box-card box-configure">
 					<div class="box-market-row">
 						<span>SPX <strong id="box-spot" class="box-market-value">--</strong></span>
 						<span>
+							<label class="box-benchmark-label" for="box-benchmark-ticker">Benchmark</label>
 							<select id="box-benchmark-ticker" class="ticker-select" title="Benchmark cash ETF">
 								<option value="BIL">BIL</option>
 								<option value="VBIL" selected>VBIL</option>
@@ -49,72 +50,72 @@
 						</span>
 					</div>
 
-					<div class="order-inputs">
-						<label class="order-field">Account
-							<select id="box-account" class="order-select"></select>
+					<fieldset class="box-fieldset">
+						<legend>1. Position</legend>
+						<div class="order-inputs">
+							<label class="order-field" for="box-account">Account
+								<select id="box-account" class="order-select"></select>
+							</label>
+						</div>
+						<div class="order-inputs box-pair-row">
+							<label class="order-field" for="box-direction">Direction
+								<select id="box-direction" class="order-select">
+									<option value="borrow">Borrow (sell box)</option>
+									<option value="lend" selected>Lend (buy box)</option>
+								</select>
+							</label>
+							<label class="order-field" for="box-target">Face Value at Expiry
+								<input id="box-target" class="order-input" type="number" min="1000" step="1000" />
+							</label>
+						</div>
+						<div class="order-inputs">
+							<label class="order-field" for="box-expiration">Expiration
+								<select id="box-expiration" class="order-select"></select>
+							</label>
+						</div>
+						<label class="box-checkbox" for="box-include-weeklies">
+							<input id="box-include-weeklies" type="checkbox" />
+							<span>Include SPXW (PM-settled weeklies)</span>
 						</label>
-					</div>
+					</fieldset>
 
-					<div class="order-inputs">
-						<label class="order-field">Direction
-							<select id="box-direction" class="order-select">
-								<option value="borrow">Borrow (sell box)</option>
-								<option value="lend" selected>Lend (buy box)</option>
-							</select>
-						</label>
-						<label class="order-field">Face Value at Expiry
-							<input id="box-target" class="order-input" type="number" min="1000" step="1000" />
-						</label>
-					</div>
+					<fieldset class="box-fieldset">
+						<legend>2. Strikes</legend>
+						<div class="order-inputs box-pair-row">
+							<label class="order-field" for="box-lower">Lower Strike
+								<select id="box-lower" class="order-select"></select>
+							</label>
+							<label class="order-field" for="box-upper">Upper Strike
+								<select id="box-upper" class="order-select"></select>
+							</label>
+							<label class="order-field box-qty-field" for="box-qty">Qty
+								<input id="box-qty" class="order-input" type="number" min="1" step="1" />
+							</label>
+						</div>
+						<button id="box-auto-strikes" class="trade-action-btn box-auto-btn" type="button">Auto-select best strikes</button>
+					</fieldset>
 
-					<div class="order-inputs">
-						<label class="order-field">Expiration
-							<select id="box-expiration" class="order-select"></select>
-						</label>
-					</div>
-					<label class="box-checkbox">
-						<input id="box-include-weeklies" type="checkbox" />
-						<span>Include SPXW (PM-settled weeklies)</span>
-					</label>
-
-					<div class="order-inputs">
-						<label class="order-field">Lower Strike
-							<select id="box-lower" class="order-select"></select>
-						</label>
-						<label class="order-field">Upper Strike
-							<select id="box-upper" class="order-select"></select>
-						</label>
-						<label class="order-field box-qty-field">Qty
-							<input id="box-qty" class="order-input" type="number" min="1" step="1" />
-						</label>
-					</div>
-					<button id="box-auto-strikes" class="trade-action-btn box-full-btn" type="button">Auto-select best strikes</button>
-
-					<div id="box-summary" class="order-details box-summary"></div>
-
-					<div class="order-inputs">
-						<label class="order-field">Limit Price
-							<input id="box-price" class="order-input" type="number" min="0" step="0.05" />
-						</label>
-						<label class="order-field">Annual Rate %
-							<input id="box-rate" class="order-input" type="number" step="0.01" />
-						</label>
-						<label class="order-field">Time in Force
-							<select id="box-tif" class="order-select">
-								<option value="Day">Day</option>
-								<option value="GTC">GTC</option>
-							</select>
-						</label>
-					</div>
-					<div class="box-price-shortcuts">
-						<button id="box-use-mid" class="trade-action-btn" type="button">Use Mid</button>
-						<button id="box-use-natural" class="trade-action-btn" type="button">Use Natural</button>
-					</div>
-
-					<div id="box-preview" class="order-preview"></div>
-					<div class="order-actions">
-						<button id="box-submit" class="order-btn order-btn-confirm" type="button" disabled>Submit Box Order</button>
-					</div>
+					<fieldset class="box-fieldset">
+						<legend>3. Price</legend>
+						<div class="order-inputs box-pair-row">
+							<label class="order-field" for="box-price">Limit Price
+								<input id="box-price" class="order-input" type="number" min="0" step="0.05" />
+							</label>
+							<label class="order-field" for="box-rate">Annual Rate %
+								<input id="box-rate" class="order-input" type="number" step="0.01" />
+							</label>
+							<label class="order-field" for="box-tif">Time in Force
+								<select id="box-tif" class="order-select">
+									<option value="Day">Day</option>
+									<option value="GTC">GTC</option>
+								</select>
+							</label>
+						</div>
+						<div class="box-price-shortcuts">
+							<button id="box-use-mid" class="trade-action-btn" type="button">Use Mid</button>
+							<button id="box-use-natural" class="trade-action-btn" type="button">Use Natural</button>
+						</div>
+					</fieldset>
 
 					<details class="box-tips">
 						<summary>SPX box best practices</summary>
@@ -130,8 +131,18 @@
 						</ul>
 					</details>
 				</div>
-				<aside id="box-open-panel" class="box-card box-open-panel">
-					<div class="box-open-title">Pending &amp; open SPX boxes</div>
+
+				<section id="box-review" class="box-card box-review" aria-labelledby="box-review-title">
+					<h2 id="box-review-title" class="box-section-title">4. Review</h2>
+					<div id="box-summary" class="order-details box-summary"></div>
+					<div id="box-preview" class="order-preview"></div>
+					<div class="order-actions">
+						<button id="box-submit" class="order-btn order-btn-confirm" type="button" disabled>Submit Box Order</button>
+					</div>
+				</section>
+
+				<aside id="box-open-panel" class="box-card box-open-panel" aria-labelledby="box-open-title">
+					<h2 id="box-open-title" class="box-open-title">Pending &amp; open SPX boxes</h2>
 					<div id="box-open-list" class="box-open-list"></div>
 				</aside>
 			</div>

@@ -754,40 +754,120 @@ body {
 }
 
 #tab-box {
-	container-type: inline-size;
+	container: box-tab / inline-size;
 }
 
 .box-layout {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 10px;
-	align-items: start;
+	gap: 12px;
+	align-items: stretch;
 }
 
 .box-layout > * {
 	min-inline-size: 0;
 }
 
-@media (min-width: 980px) {
+@media (min-width: 1100px) {
 	.box-layout {
-		grid-template-columns: minmax(0, 760px) minmax(260px, 1fr);
+		grid-template-columns: minmax(280px, 1.05fr) minmax(300px, 1fr) minmax(240px, 0.75fr);
 	}
 }
 
-@container (min-width: 980px) {
+@container box-tab (min-width: 1100px) {
 	.box-layout {
-		grid-template-columns: minmax(0, 760px) minmax(260px, 1fr);
+		grid-template-columns: minmax(280px, 1.05fr) minmax(300px, 1fr) minmax(240px, 0.75fr);
 	}
 }
 
 .box-card {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	background-color: #1b1b1f;
 	border: 1px solid #2b2b30;
 	border-radius: 4px;
-	padding: 10px 12px;
+	padding: 14px 16px;
+}
+
+.box-configure,
+.box-review {
+	gap: 14px;
+}
+
+.box-fieldset {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 0;
+	padding: 12px 0 4px;
+	border: 0;
+	border-top: 1px solid #27272c;
+	min-inline-size: 0;
+}
+
+.box-fieldset legend,
+.box-section-title {
+	float: none;
+	width: 100%;
+	padding: 0;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	color: #d4d4d8;
+}
+
+.box-pair-row {
+	flex-wrap: wrap;
+	margin-bottom: 0;
+}
+
+.box-auto-btn {
+	align-self: start;
+}
+
+.box-benchmark-label {
+	margin-inline-end: 4px;
+}
+
+#tab-box .order-inputs {
+	gap: 10px;
+	margin-bottom: 0;
+}
+
+#tab-box .order-field {
+	gap: 5px;
+}
+
+#tab-box .order-input,
+#tab-box .order-select {
+	padding: 7px 9px;
+}
+
+.box-review .order-preview {
+	height: auto;
+	overflow: visible;
+	margin-bottom: 0;
+}
+
+.box-summary .order-detail-row,
+#box-preview .order-detail-row {
+	padding-block: 8px;
+	line-height: 1.4;
+}
+
+.box-review .order-warning-box {
+	margin-top: 10px;
+	padding: 8px 10px;
+}
+
+.box-review .order-actions {
+	margin-block-start: auto;
+	padding-block-start: 8px;
+}
+
+.box-review .order-btn {
+	padding-block: 9px;
 }
 
 .box-open-panel {
@@ -853,7 +933,7 @@ body {
 .box-market-row {
 	display: flex;
 	justify-content: space-between;
-	padding-bottom: 6px;
+	padding-bottom: 10px;
 	font-size: 13px;
 	color: #a1a1aa;
 	border-bottom: 1px solid #27272c;
@@ -875,11 +955,7 @@ body {
 }
 
 .box-qty-field {
-	flex: 0.6;
-}
-
-.box-full-btn {
-	width: 100%;
+	flex: 0.5 1 72px;
 }
 
 .box-summary {
@@ -892,6 +968,8 @@ body {
 }
 
 .box-tips {
+	margin-block-start: auto;
+	padding-block-start: 8px;
 	font-size: 12px;
 	color: #a1a1aa;
 }
@@ -1112,9 +1190,31 @@ body.embedded .order-panel {
 	margin-inline: auto;
 }
 
-body.embedded #tab-box {
-	max-width: 1180px;
-	margin: 0 auto;
+html:has(body.embedded),
+body.embedded {
+	block-size: 100%;
+}
+
+body.embedded {
+	display: flex;
+	flex-direction: column;
+}
+
+body.embedded .content {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+}
+
+body.embedded #tab-box:not(.hidden) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	max-width: none;
+}
+
+body.embedded .box-layout:not(.hidden) {
+	flex: 1 1 auto;
 }
 
 body.embedded #tab-settings {
