@@ -1,3 +1,6 @@
 node_modules/
 dist/
 cash-manager-*.zip
+webstore.local.json
+cws-service-account.json
+cws-uploader-service-account.json

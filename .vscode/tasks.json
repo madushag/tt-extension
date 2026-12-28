@@ -38,6 +38,12 @@
 			"problemMatcher": []
 		},
 		{
+			"label": "upload chrome webstore package",
+			"type": "shell",
+			"command": "node scripts/upload-webstore.mjs",
+			"problemMatcher": []
+		},
+		{
 			"label": "package chrome webstore",
 			"dependsOn": [
 				"npm ci",
@@ -45,12 +51,13 @@
 				"npm test",
 				"bump minor version",
 				"npm run build after bump",
-				"zip chrome webstore package"
+				"zip chrome webstore package",
+				"upload chrome webstore package"
 			],
 			"dependsOrder": "sequence",
 			"group": "build",
 			"problemMatcher": [],
-			"detail": "npm ci && npm run build && npm test && bump minor version && npm run build && zip dist to cash-manager-v<version>.zip"
+			"detail": "npm ci && npm run build && npm test && bump minor version && npm run build && zip dist to cash-manager-v<version>.zip && upload to the Chrome Web Store"
 		}
 	]
 }
