@@ -244,7 +244,7 @@
 						<input id="settings-max-notional" class="order-input" type="number" min="100" step="100" value="25000" />
 					</label>
 				</div>
-				<div class="settings-hint">Caps apply to automatic orders. Auto-Invest places Day Limit orders only during regular US market hours, using a fresh executable bid/ask and a verified broker dry-run.</div>
+				<div class="settings-hint">Caps apply to automatic orders. Auto-Invest places Day Limit orders at mid during regular US market hours, using a fresh quote and a verified broker dry-run. Unfilled orders are checked for about an hour, then cancelled and replaced one cent more aggressive.</div>
 
 				<div class="order-actions">
 					<button id="settings-save" class="order-btn order-btn-confirm" type="submit">Save Settings</button>
@@ -279,6 +279,14 @@
 		</span>
 	</footer>
 
+	<dialog id="whats-new-dialog" class="consent-dialog whats-new-dialog" aria-labelledby="whats-new-dialog-title">
+		<h1 id="whats-new-dialog-title" class="consent-title whats-new-title">What's new</h1>
+		<div id="whats-new-dialog-body" class="whats-new-body"></div>
+		<form method="dialog" class="order-actions">
+			<button class="order-btn order-btn-confirm" value="dismiss" autofocus>Got it</button>
+		</form>
+	</dialog>
+
 	<dialog id="privacy-dialog" class="consent-dialog" aria-labelledby="privacy-dialog-title">
 		<div class="consent-title-row">
 			<h1 id="privacy-dialog-title" class="consent-title">Privacy disclosure</h1>
@@ -309,7 +317,7 @@
 		<p class="consent-account" id="auto-invest-dialog-account"></p>
 		<p>Auto-Invest submits <strong>real, live orders</strong> in this account from the background, without asking you to confirm each order.</p>
 		<ul class="consent-list">
-			<li>Orders are Day Limit orders at the current ask (buy) or bid (sell) for your target cash ETF.</li>
+			<li>Orders are Day Limit orders at the current mid for your target cash ETF. If still unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.</li>
 			<li>It runs on your configured schedule whenever a logged-in tastytrade tab is open.</li>
 			<li>Risks include unexpected fills, wide spreads, margin interactions, API changes, and software bugs.</li>
 			<li>This setting stays on this device only. Use <strong>Stop all Auto-Invest</strong> to prevent new orders. Stop does not cancel orders already sent to the broker.</li>

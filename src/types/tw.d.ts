@@ -224,6 +224,21 @@ export interface LiveOrderItem {
 	legs: LiveOrderLeg[];
 	statusKnown: boolean;
 	supportedCancel: boolean;
+	receivedAt: number | null;
+	remainingQuantity: number | null;
+}
+
+export interface BrokerOrderSnapshot {
+	id: string;
+	status: string;
+	price: number | null;
+	filledQuantity: number | null;
+	remainingQuantity: number | null;
+	receivedAt: number | null;
+	source?: string;
+	symbol: string;
+	action: string;
+	quantity: number;
 }
 
 export interface TwOrderDryRunData {
@@ -298,4 +313,17 @@ export interface UncertainOrderRecord {
 	source: string;
 	recordedAt: number;
 	reason: string;
+}
+
+export interface AutoOrderWatch {
+	accountNumber: string;
+	orderId: string;
+	symbol: string;
+	action: TwOrderAction;
+	quantity: number;
+	startLimitPrice: number;
+	currentLimitPrice: number;
+	submittedAt: number;
+	repriced: boolean;
+	cancelRequested: boolean;
 }

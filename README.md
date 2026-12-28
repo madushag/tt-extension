@@ -12,6 +12,7 @@ New here? Start with the [User Guide](USER_GUIDE.md). It walks through every scr
 - [Permissions](#permissions)
 - [Privacy](#privacy)
 - [Local Development](#local-development)
+- [Changelog](#changelog)
 - [Support](#support)
 - [Disclaimer](#disclaimer)
 
@@ -57,10 +58,10 @@ Auto-Invest is off by default, saved on this device only, and can be stopped wit
 
 ## Permissions
 
-- `alarms` — schedules periodic background checks for idle cash notifications and Auto-Invest.
+- `alarms` — schedules periodic background checks for idle cash notifications, Auto-Invest, and unfilled automatic-order watches.
 - `notifications` — alerts you to idle excess cash, submitted auto-trades, or orders needing manual review. Notification text is masked by default.
 - `sidePanel` — provides the Chrome Side Panel interface.
-- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, cash tickers, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced. A local count of completed actions may highlight the Buy me a coffee link and show a Settings note; that count stays on this device.
+- `storage` — saves account-specific data (account order, per-account target tickers, Auto-Invest toggles, auto-trade cooldowns, uncertain-order records, working automatic-order watch records, and notification cooldowns) **locally on this device only**, encrypted at rest with AES-GCM. Non-account preferences (check frequency, cash cushion, cash tickers, order caps, and SPX Box benchmark ticker) may sync through Chrome sync. Privacy consent is stored locally and is not synced. A local count of completed actions may highlight the Buy me a coffee link and show a Settings note; that count stays on this device.
 - Host permissions (`https://my.tastytrade.com/*`, `https://api.tastytrade.com/*`, `https://home.treasury.gov/*`) — injects the native **Cash** sidebar module, communicates with tastytrade using your active web session, and reads the public U.S. Treasury daily par yield curve.
 
 Requires Chrome 120 or later.
@@ -85,6 +86,12 @@ npm run build
 ```
 
 The build requires Node.js 22 or later. Load the generated `dist/` folder as an unpacked extension at `chrome://extensions` with **Developer mode** enabled. Build from the exact release commit you intend to distribute. The MIT `LICENSE` file is copied into `dist/`.
+
+---
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for changes and enhancements in each released version. Packaging promotes **Unreleased** notes to the new version automatically.
 
 ---
 

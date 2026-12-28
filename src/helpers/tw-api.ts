@@ -1,6 +1,7 @@
 import {
 	AUTO_INVEST_CUSHION,
 	AUTO_INVEST_TICKER,
+	AUTO_ORDER_REPRICE_STEP,
 	AUTO_ORDER_TAG,
 	DEFAULT_MAX_ORDER_NOTIONAL,
 	DEFAULT_MAX_ORDER_QUANTITY,
@@ -35,6 +36,7 @@ import type {
 	AccountDividends,
 	AccountExcessCash,
 	AutoTradeProposal,
+	BrokerOrderSnapshot,
 	DailyTradeRecord,
 	LiveOrderItem,
 	LiveOrderLeg,
@@ -154,10 +156,38 @@ export function createTabTwPost(tabId: number): TwPost {
 	};
 }
 
-function executionPriceFor(action: TwOrderAction, quote: { ask: number | null; bid: number | null } | null | undefined): number | null {
+export function roundPriceToCent(price: number): number {
+	return Math.round(price * 100) / 100;
+}
+
+export function quoteMidPrice(
+	quote: { bid: number | null; ask: number | null; mid: number | null } | null | undefined
+): number | null {
 	if (!quote) return null;
-	const price = action === 'Buy to Open' ? quote.ask : quote.bid;
-	return price !== null && Number.isFinite(price) && price > 0 ? price : null;
+	const raw =
+		quote.mid ?? (quote.bid !== null && quote.ask !== null ? (quote.bid + quote.ask) / 2 : null);
+	if (raw === null || !Number.isFinite(raw) || raw <= 0) return null;
+	const rounded = roundPriceToCent(raw);
+	return rounded > 0 ? rounded : null;
+}
+
+export function autoInvestRepricePrice(action: TwOrderAction, startPrice: number): number | null {
+	if (!Number.isFinite(startPrice) || startPrice <= 0) return null;
+	const next =
+		action === 'Buy to Open' ? startPrice + AUTO_ORDER_REPRICE_STEP : startPrice - AUTO_ORDER_REPRICE_STEP;
+	const rounded = roundPriceToCent(next);
+	return rounded > 0 ? rounded : null;
+}
+
+function executionPriceFor(
+	quote: { bid: number | null; ask: number | null; mid: number | null } | null | undefined
+): number | null {
+	if (!quote || quote.bid === null || quote.ask === null) return null;
+	return quoteMidPrice(quote);
+}
+
+function sizePriceFor(action: TwOrderAction, startPrice: number): number | null {
+	return autoInvestRepricePrice(action, startPrice);
 }
 
 export function computeAutoTradeProposal(
@@ -173,11 +203,12 @@ export function computeAutoTradeProposal(
 
 	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
 		const quote = quotes[selectedTicker];
-		const limitPrice = executionPriceFor('Buy to Open', quote);
-		if (limitPrice === null) return null;
+		const limitPrice = executionPriceFor(quote);
+		const sizePrice = limitPrice === null ? null : sizePriceFor('Buy to Open', limitPrice);
+		if (limitPrice === null || sizePrice === null) return null;
 		const investable = account.excessCashBalance - cashCushion;
-		const byCash = Math.floor(investable / limitPrice);
-		const byNotional = Math.floor(maxOrderNotional / limitPrice);
+		const byCash = Math.floor(investable / sizePrice);
+		const byNotional = Math.floor(maxOrderNotional / sizePrice);
 		const quantity = Math.min(byCash, byNotional, maxOrderQuantity);
 		if (quantity <= 0) return null;
 		return {
@@ -185,7 +216,7 @@ export function computeAutoTradeProposal(
 			symbol: selectedTicker,
 			quantity,
 			limitPrice,
-			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${cashCushion.toLocaleString()} cushion; sized at ask)`
+			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${cashCushion.toLocaleString()} cushion; sized at mid)`
 		};
 	}
 
@@ -194,17 +225,18 @@ export function computeAutoTradeProposal(
 		const candidates = holdings
 			.map((pos) => {
 				const quote = quotes[pos.symbol];
-				const price = executionPriceFor('Sell to Close', quote) ?? pos.closePrice ?? 0;
-				return { pos, price };
+				const price = executionPriceFor(quote) ?? pos.closePrice ?? 0;
+				const sizePrice = price > 0 ? sizePriceFor('Sell to Close', price) ?? 0 : 0;
+				return { pos, price, sizePrice };
 			})
-			.filter(({ pos, price }) => price > 0 && pos.quantity > 0);
+			.filter(({ pos, price, sizePrice }) => price > 0 && sizePrice > 0 && pos.quantity > 0);
 
 		const pick = candidates
-			.filter(({ pos, price }) => pos.quantity * price >= needed)
+			.filter(({ pos, sizePrice }) => pos.quantity * sizePrice >= needed)
 			.sort((a, b) => {
 				if (a.pos.symbol === selectedTicker) return -1;
 				if (b.pos.symbol === selectedTicker) return 1;
-				return b.pos.quantity * b.price - a.pos.quantity * a.price;
+				return b.pos.quantity * b.sizePrice - a.pos.quantity * a.sizePrice;
 			})[0];
 
 		if (!pick) {
@@ -222,16 +254,16 @@ export function computeAutoTradeProposal(
 
 		const quantity = Math.min(
 			pick.pos.quantity,
-			Math.ceil(needed / pick.price),
+			Math.ceil(needed / pick.sizePrice),
 			maxOrderQuantity,
-			Math.max(1, Math.floor(maxOrderNotional / pick.price))
+			Math.max(1, Math.floor(maxOrderNotional / pick.sizePrice))
 		);
 		return {
 			action: 'Sell to Close',
 			symbol: pick.pos.symbol,
 			quantity,
 			limitPrice: pick.price,
-			reason: `Excess negative — sell ${pick.pos.symbol} at bid to restore $${cashCushion.toLocaleString()} cushion`
+			reason: `Excess negative — sell ${pick.pos.symbol} at mid to restore $${cashCushion.toLocaleString()} cushion`
 		};
 	}
 
@@ -320,11 +352,33 @@ interface TwRawOrder {
 		symbol?: string;
 		action?: string;
 		quantity?: number | string;
+		'remaining-quantity'?: number | string;
 		fills?: Array<{
+			quantity?: number | string;
 			'fill-price'?: string;
 			'filled-at'?: string;
 		}>;
 	}>;
+}
+
+function parseFilledQuantity(raw: TwRawOrder): number | null {
+	const fills = raw.legs?.[0]?.fills;
+	if (!Array.isArray(fills) || fills.length === 0) return 0;
+	let total = 0;
+	for (const fill of fills) {
+		const parsed = parseBrokerAmount(fill.quantity);
+		if (parsed.kind !== 'value' || parsed.value < 0) return null;
+		total += parsed.value;
+	}
+	return total;
+}
+
+function parseRemainingQuantity(raw: TwRawOrder, quantity: number): number | null {
+	const parsed = parseBrokerAmount(raw.legs?.[0]?.['remaining-quantity']);
+	if (parsed.kind === 'value' && parsed.value >= 0) return parsed.value;
+	const filled = parseFilledQuantity(raw);
+	if (filled === null) return null;
+	return Math.max(0, quantity - filled);
 }
 
 function parseOrderLegs(raw: TwRawOrder, { strict }: { strict: boolean }): LiveOrderLeg[] {
@@ -456,7 +510,9 @@ export async function fetchAllLiveOrders(
 						source: raw.source,
 						legs,
 						statusKnown,
-						supportedCancel: legs.length === 1 && orderTouchesCashEtf(legs, cashTickers) && statusKnown
+						supportedCancel: legs.length === 1 && orderTouchesCashEtf(legs, cashTickers) && statusKnown,
+						receivedAt: parseIsoTimestamp(raw['received-at']),
+						remainingQuantity: parseRemainingQuantity(raw, displayLeg.quantity)
 					});
 				}
 				return items;
@@ -467,6 +523,54 @@ export async function fetchAllLiveOrders(
 		})
 	);
 	return perAccount.flat();
+}
+
+function snapshotFromRawOrder(raw: TwRawOrder, fallbackId?: string): BrokerOrderSnapshot | null {
+	try {
+		const id = raw.id !== undefined ? requireOrderId(raw.id) : fallbackId;
+		if (!id) return null;
+		const status = typeof raw.status === 'string' ? raw.status : '';
+		const legs = parseOrderLegs(raw, { strict: false });
+		const leg = legs[0];
+		if (!leg) return null;
+		const priceParsed = parseBrokerAmount(raw.price);
+		return {
+			id,
+			status,
+			price: priceParsed.kind === 'value' ? priceParsed.value : null,
+			filledQuantity: parseFilledQuantity(raw),
+			remainingQuantity: parseRemainingQuantity(raw, leg.quantity),
+			receivedAt: parseIsoTimestamp(raw['received-at']),
+			source: raw.source,
+			symbol: leg.symbol,
+			action: leg.action,
+			quantity: leg.quantity
+		};
+	} catch {
+		return null;
+	}
+}
+
+export async function fetchAccountOrderSnapshot(
+	twGet: TwGet,
+	accountNumber: string,
+	orderId: string,
+	startDate: string
+): Promise<BrokerOrderSnapshot | null> {
+	const livePayload = await twGet<unknown>(`/accounts/${encodeURIComponent(accountNumber)}/orders/live`);
+	for (const rawUnknown of requireItemsArray(livePayload, 'Live orders')) {
+		const snapshot = snapshotFromRawOrder(requireRecord(rawUnknown, 'Live order') as TwRawOrder);
+		if (snapshot?.id === orderId) return snapshot;
+	}
+
+	const historyPayload = await twGet<unknown>(
+		`/accounts/${encodeURIComponent(accountNumber)}/orders?start-date=${encodeURIComponent(startDate)}&per-page=250`
+	);
+	for (const rawUnknown of requireItemsArray(historyPayload, 'Orders')) {
+		const snapshot = snapshotFromRawOrder(requireRecord(rawUnknown, 'Order') as TwRawOrder);
+		if (snapshot?.id === orderId) return snapshot;
+	}
+	return null;
 }
 
 export async function cancelOrder(

@@ -21,6 +21,7 @@ import {
 } from './helpers/constants.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
 import { initSupportNudge, maybeShowSupportNudge, recordSupportAction } from './helpers/support-nudge.js';
+import { maybeShowWhatsNew } from './helpers/whats-new.js';
 import {
 	decodeStorageValue,
 	getAccountOrder,
@@ -1729,8 +1730,13 @@ function initSettingsTab(): void {
 		}
 		void chrome.runtime.sendMessage({ type: MSG_CLEAR_LOCAL_DATA }).then(async () => {
 			setSettingsStatus('Local data cleared.');
-			void maybeShowSupportNudge();
-			if (await ensurePrivacyConsent()) void loadBalances();
+			if (await ensurePrivacyConsent()) {
+				await maybeShowWhatsNew();
+				void maybeShowSupportNudge();
+				void loadBalances();
+			} else {
+				void maybeShowSupportNudge();
+			}
 		});
 	});
 
@@ -1823,8 +1829,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement | null;
 	refreshBtn?.addEventListener('click', () => {
-		void ensurePrivacyConsent().then((granted) => {
-			if (granted) void refreshActiveTab(refreshBtn);
+		void ensurePrivacyConsent().then(async (granted) => {
+			if (!granted) return;
+			await maybeShowWhatsNew();
+			void refreshActiveTab(refreshBtn);
 		});
 	});
 
@@ -1912,7 +1920,8 @@ document.addEventListener('DOMContentLoaded', () => {
 		}
 	});
 	void ensurePrivacyConsent()
-		.then((granted) => {
+		.then(async (granted) => {
+			if (granted) await maybeShowWhatsNew();
 			void maybeShowSupportNudge();
 			if (!granted) return;
 			if (activeTab === 'box') void loadBoxTab();

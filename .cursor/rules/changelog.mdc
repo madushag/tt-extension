@@ -1,5 +1,5 @@
 ---
-description: Update CHANGELOG.md on notable revisions and every version increment
+description: Record notable changes under CHANGELOG.md Unreleased; packaging stamps the version
 alwaysApply: true
 ---
 
@@ -10,19 +10,15 @@ Keep `CHANGELOG.md` current. Newest version first. Follow Keep a Changelog categ
 ## When to update
 
 - After a notable revision (feature, enhancement, fix, security, permission, or behavior change): add user-facing bullets under **Unreleased**.
-- On every version increment (major, minor, or patch), including `scripts/bump-minor.mjs` and packaging: move **Unreleased** into `## [X.Y.Z] - YYYY-MM-DD`, then restore an empty **Unreleased** section.
-- Do not bump `src/extension/manifest.json`, `package.json`, or `package-lock.json` without a matching changelog heading for that version.
+- Do not write dated version headings by hand. `scripts/bump-minor.mjs` promotes **Unreleased** to `## [X.Y.Z] - YYYY-MM-DD` when the version is bumped for packaging.
+- Do not bump `src/extension/manifest.json`, `package.json`, or `package-lock.json` by hand. Packaging runs the bump script, which also updates the changelog.
+- If **Unreleased** is empty, packaging fails.
 
-Write user-visible notes, not commit dumps. Keep versions in the changelog, manifest, and package files in sync.
+Write user-visible notes, not commit dumps.
 
 ```markdown
 ## [Unreleased]
 
-### Fixed
-- Cash cushion persists after reload.
-
-## [0.3.0] - 2026-12-28
-
-### Added
-- ...
+### Changed
+- Auto-Invest starts Day Limit orders at the mid price.
 ```

@@ -20,6 +20,18 @@
 			"problemMatcher": []
 		},
 		{
+			"label": "npm run build after bump",
+			"type": "shell",
+			"command": "npm run build",
+			"problemMatcher": []
+		},
+		{
+			"label": "npm test",
+			"type": "shell",
+			"command": "npm test",
+			"problemMatcher": []
+		},
+		{
 			"label": "zip chrome webstore package",
 			"type": "shell",
 			"command": "node scripts/zip-webstore.mjs",
@@ -29,14 +41,16 @@
 			"label": "package chrome webstore",
 			"dependsOn": [
 				"npm ci",
-				"bump minor version",
 				"npm run build",
+				"npm test",
+				"bump minor version",
+				"npm run build after bump",
 				"zip chrome webstore package"
 			],
 			"dependsOrder": "sequence",
 			"group": "build",
 			"problemMatcher": [],
-			"detail": "npm ci && bump minor version && npm run build && zip dist to cash-manager-v<version>.zip"
+			"detail": "npm ci && npm run build && npm test && bump minor version && npm run build && zip dist to cash-manager-v<version>.zip"
 		}
 	]
 }

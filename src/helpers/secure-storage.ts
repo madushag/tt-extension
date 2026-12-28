@@ -3,6 +3,7 @@ import {
 	ACCOUNT_TICKER_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_TRADE_LOCKS_STORAGE_KEY,
+	AUTO_ORDER_WATCHES_STORAGE_KEY,
 	IN_FLIGHT_ORDERS_STORAGE_KEY,
 	NOTIFIED_ACCOUNTS_STORAGE_KEY,
 	SENSITIVE_LOCAL_STORAGE_KEYS,
@@ -205,4 +206,8 @@ export async function getUncertainOrders<T>(): Promise<Record<string, T>> {
 
 export async function getInFlightOrders(): Promise<Record<string, { startedAt: number; dispatched: boolean }>> {
 	return localGet(IN_FLIGHT_ORDERS_STORAGE_KEY, {});
+}
+
+export async function getAutoOrderWatches<T>(): Promise<Record<string, T>> {
+	return localGet<Record<string, T>>(AUTO_ORDER_WATCHES_STORAGE_KEY, {});
 }

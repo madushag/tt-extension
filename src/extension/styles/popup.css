@@ -805,6 +805,30 @@ body {
 	margin-bottom: 10px;
 }
 
+.whats-new-dialog {
+	max-height: min(80vh, 520px);
+}
+
+.whats-new-title {
+	color: #f4f4f5;
+}
+
+.whats-new-body {
+	margin: 8px 0 12px;
+	color: #d4d4d8;
+}
+
+.whats-new-body p + p {
+	margin-top: 8px;
+}
+
+.whats-new-heading {
+	margin: 10px 0 4px;
+	font-size: 13px;
+	font-weight: 600;
+	color: #f4f4f5;
+}
+
 .updated-at {
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;

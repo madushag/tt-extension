@@ -3,7 +3,11 @@ import {
 	ACCOUNT_TICKER_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_SETTINGS_STORAGE_KEY,
+	AUTO_ORDER_REPRICE_AFTER_MS,
 	AUTO_ORDER_TAG,
+	AUTO_ORDER_WATCH_ALARM_NAME,
+	AUTO_ORDER_WATCH_PERIOD_MINUTES,
+	AUTO_ORDER_WATCHES_STORAGE_KEY,
 	AUTO_TRADE_COOLDOWN_MS,
 	AUTO_TRADE_LOCKS_STORAGE_KEY,
 	CHROME_ALARM_MIN_INTERVAL_MS,
@@ -26,6 +30,7 @@ import {
 	decodeStorageValue,
 	getAccountTickers,
 	getAutoInvestAccounts,
+	getAutoOrderWatches,
 	getAutoTradeLocks,
 	getInFlightOrders,
 	getNotifiedAccounts,
@@ -35,30 +40,39 @@ import {
 } from './helpers/secure-storage.js';
 import { getAutoInvestSettings, getCheckIntervalMs, resolveCashTicker } from './helpers/settings.js';
 import {
+	autoInvestRepricePrice,
+	cancelOrder,
 	computeAutoTradeProposal,
+	createTabTwDelete,
 	createTabTwGet,
 	createTabTwPost,
 	dryRunEquityOrder,
 	dryRunFees,
+	fetchAccountOrderSnapshot,
 	fetchAllAccountExcessCash,
 	fetchAllLiveOrders,
 	fetchSymbolPositions,
 	fetchTickerQuotes,
 	findTastytradeTabId,
+	getTodayDateKey,
 	hasBlockingWarnings,
 	isUsMarketHours,
 	projectedCashAfterOrder,
 	quoteIsFresh,
+	quoteMidPrice,
 	quoteSpreadAcceptable,
 	submitEquityOrder
 } from './helpers/tw-api.js';
-import { parseConfirmedSubmit } from './helpers/tw-validate.js';
+import { PENDING_ORDER_STATUSES, TERMINAL_ORDER_STATUSES, parseConfirmedSubmit } from './helpers/tw-validate.js';
 import type {
 	AccountExcessCash,
+	AutoOrderWatch,
 	AutoTradeProposal,
 	LiveOrderItem,
 	SymbolPosition,
 	TickerQuote,
+	TickerQuotes,
+	TwOrderAction,
 	UncertainOrderRecord
 } from './types/tw.js';
 
@@ -67,6 +81,7 @@ type AutoInvestAccounts = Record<string, boolean>;
 type AutoTradeLocks = Record<string, number>;
 type UncertainOrders = Record<string, UncertainOrderRecord>;
 type InFlightOrders = Record<string, { startedAt: number; dispatched: boolean }>;
+type AutoOrderWatches = Record<string, AutoOrderWatch>;
 
 let isChecking = false;
 let coordinatorChain: Promise<void> = Promise.resolve();
@@ -84,6 +99,28 @@ function enqueueCoordinator<T>(work: () => Promise<T>): Promise<T> {
 
 async function getUncertainOrderMap(): Promise<UncertainOrders> {
 	return getUncertainOrders<UncertainOrderRecord>();
+}
+
+async function getAutoOrderWatchMap(): Promise<AutoOrderWatches> {
+	return getAutoOrderWatches<AutoOrderWatch>();
+}
+
+async function saveAutoOrderWatches(watches: AutoOrderWatches): Promise<void> {
+	await localSet(AUTO_ORDER_WATCHES_STORAGE_KEY, watches);
+	await ensureWatchAlarm();
+}
+
+async function setAutoOrderWatch(watch: AutoOrderWatch): Promise<void> {
+	const watches = await getAutoOrderWatchMap();
+	watches[watch.accountNumber] = watch;
+	await saveAutoOrderWatches(watches);
+}
+
+async function clearAutoOrderWatch(accountNumber: string): Promise<void> {
+	const watches = await getAutoOrderWatchMap();
+	if (!(accountNumber in watches)) return;
+	delete watches[accountNumber];
+	await saveAutoOrderWatches(watches);
 }
 
 async function isAutoTradeLocked(accountNumber: string): Promise<boolean> {
@@ -148,9 +185,16 @@ function notifyAutoTradeResult(title: string, message: string): void {
 	notifyMasked(`auto-result-${Date.now()}`, title, message);
 }
 
-function limitPriceFor(proposal: AutoTradeProposal, quote: TickerQuote): number | null {
-	const price = proposal.action === 'Buy to Open' ? quote.ask : quote.bid;
-	return price !== null && Number.isFinite(price) && price > 0 ? price : null;
+function limitPriceFor(_proposal: AutoTradeProposal, quote: TickerQuote): number | null {
+	return quoteMidPrice(quote);
+}
+
+function isAutoOrderAction(action: string): action is TwOrderAction {
+	return action === 'Buy to Open' || action === 'Sell to Close';
+}
+
+function watchStartDate(watch: AutoOrderWatch): string {
+	return getTodayDateKey(new Date(Math.max(0, watch.submittedAt - 24 * 60 * 60 * 1000)));
 }
 
 function liveOrderConflicts(
@@ -267,6 +311,21 @@ async function executeAutoTrade(
 			const confirmed = parseConfirmedSubmit(res);
 			await clearInFlight(account.accountNumber);
 
+			if (confirmed && confirmed.status !== 'Filled') {
+				await setAutoOrderWatch({
+					accountNumber: account.accountNumber,
+					orderId: confirmed.orderId,
+					symbol: proposal.symbol,
+					action: proposal.action,
+					quantity: proposal.quantity,
+					startLimitPrice: limitPrice,
+					currentLimitPrice: limitPrice,
+					submittedAt: Date.now(),
+					repriced: false,
+					cancelRequested: false
+				});
+			}
+
 			if (!confirmed) {
 				await setUncertainOrder({
 					accountNumber: account.accountNumber,
@@ -322,6 +381,305 @@ async function reconcileUncertainOrders(twGet: ReturnType<typeof createTabTwGet>
 	await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, remaining);
 }
 
+function remainingAfterFills(
+	watch: AutoOrderWatch,
+	status: string,
+	filledQuantity: number | null,
+	remainingQuantity: number | null
+): number | null {
+	if (status === 'Filled') return 0;
+	if (filledQuantity !== null && filledQuantity > 0) return Math.max(0, watch.quantity - filledQuantity);
+	if (filledQuantity === 0) return watch.quantity;
+	if (remainingQuantity !== null && remainingQuantity > 0) return remainingQuantity;
+	return null;
+}
+
+async function submitWatchedReplacement(
+	tabId: number,
+	account: AccountExcessCash,
+	watch: AutoOrderWatch,
+	quantity: number,
+	limitPrice: number,
+	cashTickers: readonly string[]
+): Promise<AutoOrderWatch | null> {
+	const twPost = createTabTwPost(tabId);
+	const twGet = createTabTwGet(tabId);
+	if (!(await autoInvestStillEnabled(account.accountNumber))) return null;
+	if ((await getUncertainOrderMap())[account.accountNumber]) return watch;
+	if (account.excessCashBalance === null) return watch;
+
+	const dryRun = await dryRunEquityOrder(
+		twPost,
+		account.accountNumber,
+		watch.symbol,
+		quantity,
+		watch.action,
+		'Limit',
+		'Day',
+		limitPrice,
+		AUTO_ORDER_TAG
+	);
+	if (hasBlockingWarnings(dryRun)) {
+		notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
+		return null;
+	}
+
+	const fees = dryRunFees(dryRun);
+	const projected = projectedCashAfterOrder(account.excessCashBalance, watch.action, quantity, limitPrice, fees);
+	const settings = await getAutoInvestSettings();
+	if (watch.action === 'Buy to Open' && projected < settings.cashCushion) {
+		notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
+		return null;
+	}
+
+	let nextWatch: AutoOrderWatch | null = null;
+	await enqueueCoordinator(async () => {
+		if (!(await autoInvestStillEnabled(account.accountNumber))) return;
+		if ((await getUncertainOrderMap())[account.accountNumber]) {
+			nextWatch = watch;
+			return;
+		}
+
+		await setInFlight(account.accountNumber, false);
+		const latestOrders = await fetchAllLiveOrders(twGet, [account], { strict: true, cashTickers });
+		if (
+			hasConflictingPendingOrder(
+				latestOrders,
+				account.accountNumber,
+				{ action: watch.action, symbol: watch.symbol, quantity, reason: '' },
+				cashTickers
+			)
+		) {
+			await clearInFlight(account.accountNumber);
+			nextWatch = { ...watch, cancelRequested: true };
+			return;
+		}
+
+		if (!(await autoInvestStillEnabled(account.accountNumber))) {
+			await clearInFlight(account.accountNumber);
+			return;
+		}
+
+		await setInFlight(account.accountNumber, true);
+		const res = await submitEquityOrder(
+			twPost,
+			account.accountNumber,
+			watch.symbol,
+			quantity,
+			watch.action,
+			'Limit',
+			'Day',
+			limitPrice,
+			AUTO_ORDER_TAG
+		);
+		const confirmed = parseConfirmedSubmit(res);
+		await clearInFlight(account.accountNumber);
+
+		if (!confirmed) {
+			await setUncertainOrder({
+				accountNumber: account.accountNumber,
+				symbol: watch.symbol,
+				action: watch.action,
+				quantity,
+				limitPrice,
+				source: AUTO_ORDER_TAG.source,
+				recordedAt: Date.now(),
+				reason: 'Broker response did not include a confirmed order ID and status'
+			});
+			notifyAutoTradeResult(
+				'Auto-trade status unknown',
+				'The broker did not confirm an order ID. Further orders for this account are blocked until you reconcile.'
+			);
+			return;
+		}
+
+		if (confirmed.status !== 'Filled') {
+			nextWatch = {
+				...watch,
+				orderId: confirmed.orderId,
+				quantity,
+				currentLimitPrice: limitPrice,
+				submittedAt: Date.now(),
+				repriced: true,
+				cancelRequested: false
+			};
+		}
+		notifyAutoTradeResult('Auto-trade submitted', 'A cash ETF order was accepted by the broker.');
+		chrome.runtime
+			.sendMessage({ type: MSG_AUTO_TRADE_EXECUTED, accountNumber: account.accountNumber })
+			.catch(() => {
+				// Side panel may not be open
+			});
+	});
+	return nextWatch;
+}
+
+async function processAutoOrderWatches(
+	tabId: number,
+	accounts: AccountExcessCash[],
+	quotes: TickerQuotes,
+	liveOrders: LiveOrderItem[],
+	cashTickers: readonly string[]
+): Promise<void> {
+	const watches = await getAutoOrderWatchMap();
+	const accountsByNumber = new Map(accounts.map((account) => [account.accountNumber, account]));
+	const twGet = createTabTwGet(tabId);
+	const twDelete = createTabTwDelete(tabId);
+	const now = Date.now();
+	let changed = false;
+
+	for (const live of liveOrders) {
+		if (live.source !== AUTO_ORDER_TAG.source || watches[live.accountNumber] || !isAutoOrderAction(live.action)) continue;
+		const price = live.price ? Number.parseFloat(live.price) : NaN;
+		if (!Number.isFinite(price) || price <= 0) continue;
+		watches[live.accountNumber] = {
+			accountNumber: live.accountNumber,
+			orderId: live.id,
+			symbol: live.symbol,
+			action: live.action,
+			quantity: live.quantity,
+			startLimitPrice: price,
+			currentLimitPrice: price,
+			submittedAt: live.receivedAt ?? now,
+			repriced: false,
+			cancelRequested: false
+		};
+		changed = true;
+	}
+
+	for (const accountNumber of Object.keys(watches)) {
+		const watch = watches[accountNumber];
+		const account = accountsByNumber.get(accountNumber);
+		if (!account) continue;
+
+		const live = liveOrders.find((order) => order.accountNumber === accountNumber && order.id === watch.orderId);
+		if (live) {
+			if (watch.cancelRequested) continue;
+			if (watch.repriced || now - watch.submittedAt < AUTO_ORDER_REPRICE_AFTER_MS) continue;
+			if (!(await autoInvestStillEnabled(accountNumber))) continue;
+			if (!isUsMarketHours()) continue;
+			if ((await getUncertainOrderMap())[accountNumber]) continue;
+
+			const quote = quotes[watch.symbol];
+			if (!quote || quote.tradingHalted) continue;
+			if (!quoteIsFresh(quote.updatedAt, now)) continue;
+			if (!quoteSpreadAcceptable(quote.bid, quote.ask)) continue;
+
+			const nextPrice = autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
+			if (nextPrice === null) {
+				delete watches[accountNumber];
+				changed = true;
+				continue;
+			}
+
+			try {
+				await cancelOrder(twDelete, accountNumber, watch.orderId);
+				watches[accountNumber] = { ...watch, cancelRequested: true };
+				changed = true;
+			} catch {
+				continue;
+			}
+			continue;
+		}
+
+		let snapshot;
+		try {
+			snapshot = await fetchAccountOrderSnapshot(twGet, accountNumber, watch.orderId, watchStartDate(watch));
+		} catch {
+			continue;
+		}
+
+		if (snapshot && PENDING_ORDER_STATUSES.has(snapshot.status)) continue;
+		if (!snapshot) continue;
+
+		if (snapshot.status === 'Filled') {
+			delete watches[accountNumber];
+			changed = true;
+			continue;
+		}
+
+		if (!watch.cancelRequested) {
+			if (TERMINAL_ORDER_STATUSES.has(snapshot.status)) {
+				delete watches[accountNumber];
+				changed = true;
+			}
+			continue;
+		}
+
+		if (snapshot.status === 'Expired' || snapshot.status === 'Rejected') {
+			delete watches[accountNumber];
+			changed = true;
+			continue;
+		}
+
+		if (!TERMINAL_ORDER_STATUSES.has(snapshot.status) && snapshot.status !== 'Cancelled') continue;
+
+		const remaining = remainingAfterFills(watch, snapshot.status, snapshot.filledQuantity, snapshot.remainingQuantity);
+		if (remaining === null) continue;
+		if (remaining <= 0) {
+			delete watches[accountNumber];
+			changed = true;
+			continue;
+		}
+
+		if (!(await autoInvestStillEnabled(accountNumber)) || !isUsMarketHours()) {
+			delete watches[accountNumber];
+			changed = true;
+			continue;
+		}
+
+		const nextPrice = autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
+		if (nextPrice === null) {
+			delete watches[accountNumber];
+			changed = true;
+			continue;
+		}
+
+		try {
+			const refreshedAccounts = await fetchAllAccountExcessCash(twGet);
+			const refreshed = refreshedAccounts.find((entry) => entry.accountNumber === accountNumber) ?? account;
+			const nextWatch = await submitWatchedReplacement(tabId, refreshed, watch, remaining, nextPrice, cashTickers);
+			if (nextWatch) watches[accountNumber] = nextWatch;
+			else delete watches[accountNumber];
+			changed = true;
+		} catch {
+			watches[accountNumber] = { ...watch, cancelRequested: true };
+			changed = true;
+		}
+	}
+
+	if (changed) await saveAutoOrderWatches(watches);
+	else await ensureWatchAlarm();
+}
+
+async function checkAutoOrderWatches(): Promise<void> {
+	if (isChecking) return;
+	isChecking = true;
+	try {
+		if (!(await hasPrivacyConsent())) return;
+		const watches = await getAutoOrderWatchMap();
+		if (Object.keys(watches).length === 0) {
+			await ensureWatchAlarm();
+			return;
+		}
+
+		const tabId = await findTastytradeTabId();
+		if (tabId === null) return;
+		const twGet = createTabTwGet(tabId);
+		const settings = await getAutoInvestSettings();
+		const accounts = await fetchAllAccountExcessCash(twGet);
+		const [quotes, liveOrders] = await Promise.all([
+			fetchTickerQuotes(twGet, settings.cashTickers, { strict: true }),
+			fetchAllLiveOrders(twGet, accounts, { strict: true, cashTickers: settings.cashTickers })
+		]);
+		await processAutoOrderWatches(tabId, accounts, quotes, liveOrders, settings.cashTickers);
+	} catch {
+		// Retry on the next watch alarm
+	} finally {
+		isChecking = false;
+	}
+}
+
 async function checkExcessCash(): Promise<void> {
 	if (isChecking) return;
 	isChecking = true;
@@ -351,15 +709,18 @@ async function checkExcessCash(): Promise<void> {
 				fetchSymbolPositions(twGet, accounts, settings.cashTickers, { strict: true })
 			]);
 			await reconcileUncertainOrders(twGet, accounts);
+			await processAutoOrderWatches(tabId, accounts, quotes, liveOrders, settings.cashTickers);
+			liveOrders = await fetchAllLiveOrders(twGet, accounts, { strict: true, cashTickers: settings.cashTickers });
 		} catch {
 			return;
 		}
 
-		const [notified, autoInvest, accountTickers, uncertain] = await Promise.all([
+		const [notified, autoInvest, accountTickers, uncertain, watches] = await Promise.all([
 			getNotifiedAccounts(),
 			getAutoInvestAccounts(),
 			getAccountTickers(),
-			getUncertainOrderMap()
+			getUncertainOrderMap(),
+			getAutoOrderWatchMap()
 		]);
 		const now = Date.now();
 		const marketOpen = isUsMarketHours();
@@ -374,6 +735,7 @@ async function checkExcessCash(): Promise<void> {
 				if (!account.balancesKnown || account.excessCashBalance === null) continue;
 				if (!marketOpen) continue;
 				if (uncertain[key]) continue;
+				if (watches[key]) continue;
 				const holdings = holdingsByAccount.get(key);
 				if (!holdings) continue;
 				const proposal = computeAutoTradeProposal(
@@ -446,8 +808,13 @@ async function ensureCheckAlarm(forceReset = false): Promise<void> {
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-	if (alarm.name !== ACCOUNT_CHECK_ALARM_NAME) return;
-	void checkExcessCash();
+	if (alarm.name === ACCOUNT_CHECK_ALARM_NAME) {
+		void checkExcessCash();
+		return;
+	}
+	if (alarm.name === AUTO_ORDER_WATCH_ALARM_NAME) {
+		void checkAutoOrderWatches();
+	}
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -466,15 +833,36 @@ chrome.storage.onChanged.addListener((changes, area) => {
 	}
 });
 
+async function ensureWatchAlarm(): Promise<void> {
+	const watches = await getAutoOrderWatchMap();
+	const hasWatches = Object.keys(watches).length > 0;
+	if (!hasWatches) {
+		await chrome.alarms.clear(AUTO_ORDER_WATCH_ALARM_NAME);
+		return;
+	}
+
+	if (typeof chrome.alarms.get === 'function') {
+		const existing = await chrome.alarms.get(AUTO_ORDER_WATCH_ALARM_NAME);
+		if (existing?.periodInMinutes === AUTO_ORDER_WATCH_PERIOD_MINUTES) return;
+	}
+
+	await chrome.alarms.create(AUTO_ORDER_WATCH_ALARM_NAME, {
+		delayInMinutes: AUTO_ORDER_WATCH_PERIOD_MINUTES,
+		periodInMinutes: AUTO_ORDER_WATCH_PERIOD_MINUTES
+	});
+}
+
 chrome.runtime.onInstalled.addListener(() => {
 	void migrateLegacySyncStorage().catch(() => {
 		// Ignore storage errors
 	});
 	void ensureCheckAlarm(true);
+	void ensureWatchAlarm();
 });
 
 chrome.runtime.onStartup.addListener(() => {
 	void ensureCheckAlarm();
+	void ensureWatchAlarm();
 });
 
 if (chrome.runtime.onMessage) {
@@ -531,6 +919,7 @@ if (chrome.runtime.onMessage) {
 				pauseRequested = true;
 				await chrome.storage.local.clear();
 				await clearSecureStorage();
+				await chrome.alarms.clear(AUTO_ORDER_WATCH_ALARM_NAME);
 				return { ok: true };
 			}
 			const [autoInvest, uncertain, inFlight] = await Promise.all([
@@ -550,3 +939,4 @@ if (chrome.runtime.onMessage) {
 }
 
 void ensureCheckAlarm();
+void ensureWatchAlarm();

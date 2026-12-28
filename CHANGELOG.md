@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- After an update, Cash Manager shows a What's new dialog once with that version's changelog notes.
+
+### Changed
+- Auto-Invest now starts Day Limit buys and sells at the mid price. If an order is still unfilled after about an hour, Cash Manager cancels the remainder and replaces it one cent more aggressive.
+
 ## [0.2.0] - 2026-12-26
 
 First public release on the Chrome Web Store.

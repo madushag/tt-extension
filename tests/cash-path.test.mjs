@@ -16,7 +16,7 @@ const account = {
 };
 
 describe('cash path', () => {
-	it('sizes a buy from excess cash, cushion, ask, and notional cap', () => {
+	it('sizes a buy from excess cash, cushion, mid, and notional cap', () => {
 		const proposal = computeAutoTradeProposal(
 			account,
 			{ VBIL: { price: 100, bid: 99.99, mid: 100, ask: 100.01, dividendYield: null, updatedAt: Date.now(), tradingHalted: false } },
@@ -28,7 +28,7 @@ describe('cash path', () => {
 		);
 		assert.equal(proposal?.action, 'Buy to Open');
 		assert.equal(proposal?.symbol, 'VBIL');
-		assert.equal(proposal?.limitPrice, 100.01);
+		assert.equal(proposal?.limitPrice, 100);
 		assert.equal(proposal?.quantity, 24);
 	});
 

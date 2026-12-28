@@ -21,12 +21,16 @@ export const MAX_CASH_TICKERS = 12;
 export const CASH_TICKER_PATTERN = /^[A-Z][A-Z0-9.-]{0,9}$/;
 
 export const ACCOUNT_CHECK_ALARM_NAME = 'excess-cash-check';
+export const AUTO_ORDER_WATCH_ALARM_NAME = 'auto-order-watch';
 export const ACCOUNT_CHECK_INTERVAL_MINUTES = 0.5;
 export const EXCESS_CASH_NOTIFY_THRESHOLD = 1000;
 export const AUTO_INVEST_CUSHION = 500;
 export const AUTO_INVEST_TICKER = 'VBIL';
 export const NOTIFY_REPEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const AUTO_TRADE_COOLDOWN_MS = 15 * 60 * 1000;
+export const AUTO_ORDER_REPRICE_AFTER_MS = 60 * 60 * 1000;
+export const AUTO_ORDER_REPRICE_STEP = 0.01;
+export const AUTO_ORDER_WATCH_PERIOD_MINUTES = 5;
 export const DEFAULT_MAX_ORDER_QUANTITY = 1000;
 export const DEFAULT_MAX_ORDER_NOTIONAL = 25000;
 export const QUOTE_MAX_AGE_MS = 15 * 60 * 1000;
@@ -40,6 +44,7 @@ export const AUTO_INVEST_SETTINGS_STORAGE_KEY = 'twAutoInvestSettings';
 export const AUTO_TRADE_LOCKS_STORAGE_KEY = 'autoTradeLocks';
 export const UNCERTAIN_ORDERS_STORAGE_KEY = 'uncertainOrders';
 export const IN_FLIGHT_ORDERS_STORAGE_KEY = 'inFlightOrders';
+export const AUTO_ORDER_WATCHES_STORAGE_KEY = 'autoOrderWatches';
 export const PRIVACY_CONSENT_STORAGE_KEY = 'privacyConsent';
 export const PRIVACY_POLICY_VERSION = 1;
 export const SENSITIVE_LOCAL_STORAGE_KEYS = [
@@ -49,7 +54,8 @@ export const SENSITIVE_LOCAL_STORAGE_KEYS = [
 	NOTIFIED_ACCOUNTS_STORAGE_KEY,
 	AUTO_TRADE_LOCKS_STORAGE_KEY,
 	UNCERTAIN_ORDERS_STORAGE_KEY,
-	IN_FLIGHT_ORDERS_STORAGE_KEY
+	IN_FLIGHT_ORDERS_STORAGE_KEY,
+	AUTO_ORDER_WATCHES_STORAGE_KEY
 ] as const;
 export const MIN_CHECK_INTERVAL_SECONDS = 30;
 export const CHROME_ALARM_MIN_INTERVAL_MS = 30_000;
@@ -60,6 +66,7 @@ export const BOX_ORDER_TAG = { source: 'tw-cash-ext-box', automated: false } as 
 export const ACTIVE_TAB_STORAGE_KEY = 'twActiveTab';
 export const BOX_BENCHMARK_TICKER_STORAGE_KEY = 'twBoxBenchmarkTicker';
 export const SUPPORT_NUDGE_STORAGE_KEY = 'twSupportNudge';
+export const WHATS_NEW_SEEN_VERSION_STORAGE_KEY = 'whatsNewSeenVersion';
 export const SUPPORT_NUDGE_ACTION_THRESHOLD = 10;
 
 export const BOX_UNDERLYING = 'SPX';

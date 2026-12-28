@@ -296,11 +296,11 @@ While a logged-in tastytrade tab is open, Cash Manager checks accounts on the sc
 
 #### Buying and selling
 
-If estimated excess cash is above $1,000, it may buy the selected cash ETF, leaving the cash cushion uninvested. The buy is sized from the current ask plus estimated dry-run fees. If estimated excess cash is negative, it may sell cash-ETF shares at the current bid to restore the cushion.
+If estimated excess cash is above $1,000, it may buy the selected cash ETF, leaving the cash cushion uninvested. The buy is sized from the mid price, with room for a later one-cent reprice, plus estimated dry-run fees. If estimated excess cash is negative, it may sell cash-ETF shares at the mid price to restore the cushion.
 
 #### Order type and size
 
-Automatic orders are Day Limit orders. Buys use the current ask. Sells use the current bid. Quantity is also limited by the max quantity and max dollar amount in Settings.
+Automatic orders are Day Limit orders. Buys and sells start at the current mid. If an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stop all Auto-Invest prevents that replacement; it does not cancel an order already sent.
 
 ### Stopping it
 
@@ -318,7 +318,7 @@ Missing or malformed balances, positions, live orders, quotes, or dry-run result
 
 #### Duplicate-order protection
 
-No automatic order is placed while the account has a pending order that includes a configured cash ticker, a live order whose status is unknown, or any pending order previously placed by Auto-Invest.
+No automatic order is placed while the account has a pending order that includes a configured cash ticker, a live order whose status is unknown, a pending order previously placed by Auto-Invest, or an automatic order still being watched for a fill or reprice.
 
 #### Cooldown
 
