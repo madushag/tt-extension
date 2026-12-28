@@ -1,0 +1,28 @@
+---
+description: Update CHANGELOG.md on notable revisions and every version increment
+alwaysApply: true
+---
+
+# Changelog
+
+Keep `CHANGELOG.md` current. Newest version first. Follow Keep a Changelog categories: Added, Changed, Deprecated, Removed, Fixed, Security.
+
+## When to update
+
+- After a notable revision (feature, enhancement, fix, security, permission, or behavior change): add user-facing bullets under **Unreleased**.
+- On every version increment (major, minor, or patch), including `scripts/bump-minor.mjs` and packaging: move **Unreleased** into `## [X.Y.Z] - YYYY-MM-DD`, then restore an empty **Unreleased** section.
+- Do not bump `src/extension/manifest.json`, `package.json`, or `package-lock.json` without a matching changelog heading for that version.
+
+Write user-visible notes, not commit dumps. Keep versions in the changelog, manifest, and package files in sync.
+
+```markdown
+## [Unreleased]
+
+### Fixed
+- Cash cushion persists after reload.
+
+## [0.3.0] - 2026-12-28
+
+### Added
+- ...
+```

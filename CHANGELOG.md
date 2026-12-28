@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Cash Manager for tastytrade (Unofficial) are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-26
+
+First public release on the Chrome Web Store.
+
+### Added
+
+- Cash dashboard for balances, idle-cash estimates, cash-ETF holdings (BIL, SGOV, VBIL), and estimated dividend income across tastytrade accounts.
+- Embedded **Cash** sidebar module on `my.tastytrade.com` and Chrome Side Panel access.
+- Cash-ETF order tickets with quotes, price slider, dry-run preview, and submit.
+- Optional per-account Auto-Invest with consent, cash cushion, order caps, cooldowns, duplicate-order protection, and **Stop all Auto-Invest**.
+- SPX box spread builder for borrow and lend, including expiration dates, Treasury yield comparison, auto-select strikes, dry-run, and pending/open boxes.
+- Settings for check frequency, cash tickers, cash cushion, and automatic order caps.
+- First-run privacy consent, AES-GCM encryption for local account data, and idle-cash notifications.
+- In-app help tooltips and Buy me a coffee support link.
+
+## [0.1.0] - 2026-12-25
+
+Internal development version. User-facing features later shipped in 0.2.0.
+
+### Added
+
+- Initial extension with cash overview, order placement, Auto-Invest, native tastytrade embedding, SPX box tools, privacy consent, and settings.
