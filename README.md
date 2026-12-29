@@ -91,7 +91,7 @@ The build requires Node.js 22 or later. Load the generated `dist/` folder as an 
 
 1. Enable the Chrome Web Store API in a Google Cloud project and create a service account JSON key. Save it as `cws-service-account.json` in the repo root.
 2. In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), add that service account email under Account, and copy the Publisher ID from Publisher > Settings.
-3. Copy `webstore.local.example.json` to `webstore.local.json` and paste the Publisher ID.
+3. Copy `webstore.local.example.json` to `webstore.local.json`. Fill in `publisherId` and `extensionId` (the 32-character item ID shown in the Developer Dashboard). Change `serviceAccountKeyPath` if you saved the key elsewhere.
 
 `webstore.local.json` and the service account key stay local and are gitignored. Use `npm run upload-webstore` to upload an existing zip. Pass `--publish` to submit for review after upload.
 

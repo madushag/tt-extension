@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- When the mid price falls between cents, Auto-Invest now rounds buys down and sells up instead of sometimes starting at the ask.
+- The order ticket now starts at the same rounded mid and labels sell quotes correctly.
+- Sell previews subtract fees from the estimated total, and buying-power changes show whether they increase or reduce buying power.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

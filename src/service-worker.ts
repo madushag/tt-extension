@@ -185,8 +185,8 @@ function notifyAutoTradeResult(title: string, message: string): void {
 	notifyMasked(`auto-result-${Date.now()}`, title, message);
 }
 
-function limitPriceFor(_proposal: AutoTradeProposal, quote: TickerQuote): number | null {
-	return quoteMidPrice(quote);
+function limitPriceFor(proposal: AutoTradeProposal, quote: TickerQuote): number | null {
+	return quoteMidPrice(quote, proposal.action);
 }
 
 function isAutoOrderAction(action: string): action is TwOrderAction {

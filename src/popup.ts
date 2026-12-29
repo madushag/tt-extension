@@ -56,6 +56,13 @@ import {
 	submitEquityOrder,
 	TwAuthError
 } from './helpers/tw-api.js';
+import {
+	buyingPowerEffect,
+	defaultOrderLimitPrice,
+	estimateOrderTotals,
+	orderEffectTag,
+	orderTicketQuotes
+} from './helpers/order-ticket.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
 import type {
 	AccountDividends,
@@ -344,7 +351,9 @@ function renderOrderPanel(
 ): HTMLDivElement {
 	const isBuy = action === 'Buy to Open';
 	const sideLabel = isBuy ? 'BUY STOCK' : 'SELL STOCK';
-	const effectTag = isBuy ? 'db' : 'cr';
+	const effectTag = orderEffectTag(action);
+	const tagClass = (tag: 'db' | 'cr'): string => (tag === 'cr' ? 'order-credit-tag' : 'order-debit-tag');
+	const initialPrice = defaultOrderLimitPrice(action, quote);
 
 	const panel = document.createElement('div');
 	panel.className = 'order-panel';
@@ -381,7 +390,7 @@ function renderOrderPanel(
 	priceInput.type = 'number';
 	priceInput.min = '0.01';
 	priceInput.step = '0.01';
-	priceInput.value = quote.price.toFixed(2);
+	priceInput.value = initialPrice.toFixed(2);
 	priceInput.className = 'order-input';
 	priceLabel.appendChild(priceInput);
 
@@ -428,12 +437,13 @@ function renderOrderPanel(
 		const quoteBar = document.createElement('div');
 		quoteBar.className = 'quote-bar';
 
+		const quoteItems = orderTicketQuotes(action, quote);
 		const labelsRow = document.createElement('div');
 		labelsRow.className = 'quote-row';
-		for (const text of ['BID (OPP)', 'MID', 'ASK (NAT)']) {
+		for (const item of quoteItems) {
 			const span = document.createElement('span');
 			span.className = 'quote-label';
-			span.textContent = text;
+			span.textContent = item.label;
 			labelsRow.appendChild(span);
 		}
 		quoteBar.appendChild(labelsRow);
@@ -448,7 +458,7 @@ function renderOrderPanel(
 			quoteSlider.min = quote.bid.toFixed(2);
 			quoteSlider.max = quote.ask.toFixed(2);
 			quoteSlider.step = '0.01';
-			const clamped = Math.min(quote.ask, Math.max(quote.bid, quote.price));
+			const clamped = Math.min(quote.ask, Math.max(quote.bid, initialPrice));
 			quoteSlider.value = clamped.toFixed(2);
 			quoteSlider.addEventListener('input', () => {
 				if (!quoteSlider) return;
@@ -468,18 +478,12 @@ function renderOrderPanel(
 		const valuesRow = document.createElement('div');
 		valuesRow.className = 'quote-row';
 
-		const quoteItems: Array<{ value: number | null; isMid?: boolean }> = [
-			{ value: quote.bid },
-			{ value: quote.mid, isMid: true },
-			{ value: quote.ask }
-		];
-
 		for (const item of quoteItems) {
 			const btn = document.createElement('button');
 			btn.type = 'button';
 			btn.className = item.isMid ? 'quote-val-btn quote-val-mid' : 'quote-val-btn';
 			btn.disabled = item.value === null;
-			btn.textContent = item.value !== null ? `${item.value.toFixed(2)} db` : '—';
+			btn.textContent = item.value !== null ? `${item.value.toFixed(2)} ${effectTag}` : '—';
 
 			if (item.value !== null) {
 				const chosenPrice = item.value;
@@ -619,15 +623,13 @@ function renderOrderPanel(
 			);
 			if (seq !== dryRunSeq || isSubmitting || currentOrderKey() !== key) return false;
 
-			const bpRaw = result.data?.['buying-power-effect']?.['change-in-buying-power'];
 			const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
 			const rawWarnings = result.data?.warnings ?? [];
 			const warnings = rawWarnings.map((w) => w.message).filter((m): m is string => Boolean(m));
 
 			const estUnitPrice = price ?? quote.price;
-			const tradeCost = qty * estUnitPrice;
-			const fees = feesRaw ? Number.parseFloat(feesRaw) : Number.NaN;
-			const totalCost = tradeCost + (Number.isFinite(fees) ? fees : 0);
+			const estimate = estimateOrderTotals(action, qty, estUnitPrice, feesRaw);
+			const bp = buyingPowerEffect(result);
 
 			previewEl.innerHTML = '';
 			previewEl.className = 'order-preview';
@@ -638,16 +640,41 @@ function renderOrderPanel(
 				createOrderDetailRow('Type', orderType === 'Limit' && price ? `Limit @ ${formatCurrency(price)}` : 'Market')
 			);
 			details.appendChild(createOrderDetailRow('Time in Force', timeInForce));
-			details.appendChild(createOrderDetailRow('Estimated Trade Cost', formatCurrency(tradeCost), effectTag));
 			details.appendChild(
-				createOrderDetailRow('Est. Fees', Number.isFinite(fees) ? formatCurrency(fees) : 'Unknown', 'db')
+				createOrderDetailRow(
+					isBuy ? 'Estimated Trade Cost' : 'Estimated Proceeds',
+					formatCurrency(estimate.tradeAmount),
+					effectTag,
+					tagClass(effectTag)
+				)
 			);
-			details.appendChild(createOrderDetailRow('Estimated Total', formatCurrency(totalCost), effectTag));
+			details.appendChild(
+				createOrderDetailRow('Est. Fees', estimate.fees !== null ? formatCurrency(estimate.fees) : 'Unknown', 'db')
+			);
+			details.appendChild(
+				createOrderDetailRow(
+					'Estimated Total',
+					formatCurrency(estimate.total),
+					estimate.totalTag,
+					tagClass(estimate.totalTag)
+				)
+			);
 
-			if (bpRaw !== undefined) {
-				const bpNum = Math.abs(Number.parseFloat(bpRaw));
-				const bpDisplay = Number.isFinite(bpNum) ? formatCurrency(bpNum) : bpRaw;
-				details.appendChild(createOrderDetailRow('Estimated BP Effect', 'Reduced by', bpDisplay, 'order-bp-amount'));
+			if (bp) {
+				const bpClass =
+					bp.direction === 'increase'
+						? 'order-credit-tag'
+						: bp.direction === 'decrease'
+							? 'order-bp-amount'
+							: 'order-neutral-amount';
+				details.appendChild(
+					createOrderDetailRow(
+						'Estimated BP Effect',
+						bp.label,
+						bp.direction === 'none' ? undefined : formatCurrency(bp.amount),
+						bpClass
+					)
+				);
 			}
 			previewEl.appendChild(details);
 

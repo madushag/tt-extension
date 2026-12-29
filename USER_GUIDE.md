@@ -258,15 +258,15 @@ If you see **Unconfirmed order status**, Cash Manager could not confirm whether 
 
 ### Order ticket
 
-**Limit Price** is the most you will pay on a buy, or the least you will accept on a sell. **Order Type** can be **Limit**, which uses your price, or **Market**, which fills at the available market price and can fill worse than the last quote. **Time in Force** controls how long the order stays open: **Day** expires at the end of the regular session, **GTC** stays open until filled or cancelled, and **Ext** or **GTC Ext** allow extended-hours trading.
+**Limit Price** is the most you will pay on a buy, or the least you will accept on a sell. It starts at the mid price when a quote is available. **Order Type** can be **Limit**, which uses your price, or **Market**, which fills at the available market price and can fill worse than the last quote. **Time in Force** controls how long the order stays open: **Day** expires at the end of the regular session, **GTC** stays open until filled or cancelled, and **Ext** or **GTC Ext** allow extended-hours trading.
 
 ### Quotes and the price slider
 
-The quote row shows **BID (OPP)**, **MID**, and **ASK (NAT)**. Mid is halfway between bid and ask. For a buy, the bid is the less aggressive price and the ask is the more aggressive “natural” price. You can click one of those prices, or drag the slider, to set the limit between bid and ask.
+The quote row shows the bid, mid, and ask. Mid is halfway between bid and ask. If it falls between cents, buys round down and sells round up. **NAT** is the more aggressive “natural” price and **OPP** is the less aggressive one. For a buy, the ask is NAT. For a sell, the bid is NAT. You can click one of those prices, or drag the slider, to set the limit between bid and ask.
 
 ### Dry-run preview
 
-A **dry-run** is a practice check with tastytrade. It estimates fees and buying power. It does not place the order. The preview shows **Estimated Trade Cost**, **Est. Fees**, **Estimated Total**, and **Estimated BP Effect**, which is how much buying power tastytrade expects the order to use. **db** means debit: money leaving the account. If tastytrade returns a warning, it appears in a yellow box. Read it before submitting.
+A **dry-run** is a practice check with tastytrade. It estimates fees and buying power. It does not place the order. The preview shows **Estimated Trade Cost** for a buy or **Estimated Proceeds** for a sell, **Est. Fees**, **Estimated Total**, and **Estimated BP Effect**, which is how tastytrade expects the order to change buying power. Fees are added to a buy total and subtracted from a sell total. **db** means debit: money leaving the account. **cr** means credit: money coming in. If tastytrade returns a warning, it appears in a yellow box. Read it before submitting.
 
 ### Submit Trade
 
@@ -300,7 +300,7 @@ If estimated excess cash is above $1,000, it may buy the selected cash ETF, leav
 
 #### Order type and size
 
-Automatic orders are Day Limit orders. Buys and sells start at the current mid. If an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stop all Auto-Invest prevents that replacement; it does not cancel an order already sent.
+Automatic orders are Day Limit orders. Buys and sells start at the current mid. If the mid falls between cents, buys round down and sells round up. If an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stop all Auto-Invest prevents that replacement; it does not cancel an order already sent.
 
 ### Stopping it
 

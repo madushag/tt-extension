@@ -416,6 +416,16 @@ body {
 	font-weight: 600;
 }
 
+.order-credit-tag {
+	color: #34c759;
+	font-weight: 600;
+}
+
+.order-neutral-amount {
+	color: #f4f4f5;
+	font-weight: 600;
+}
+
 .order-warning-box {
 	margin-top: 6px;
 	padding: 6px 8px;

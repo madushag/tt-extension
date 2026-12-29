@@ -161,13 +161,16 @@ export function roundPriceToCent(price: number): number {
 }
 
 export function quoteMidPrice(
-	quote: { bid: number | null; ask: number | null; mid: number | null } | null | undefined
+	quote: { bid: number | null; ask: number | null; mid: number | null } | null | undefined,
+	action: TwOrderAction
 ): number | null {
 	if (!quote) return null;
 	const raw =
 		quote.mid ?? (quote.bid !== null && quote.ask !== null ? (quote.bid + quote.ask) / 2 : null);
 	if (raw === null || !Number.isFinite(raw) || raw <= 0) return null;
-	const rounded = roundPriceToCent(raw);
+	// Strip float noise so an exact-cent mid is not pushed to the next cent.
+	const cents = Number((raw * 100).toFixed(6));
+	const rounded = (action === 'Buy to Open' ? Math.floor(cents) : Math.ceil(cents)) / 100;
 	return rounded > 0 ? rounded : null;
 }
 
@@ -180,10 +183,11 @@ export function autoInvestRepricePrice(action: TwOrderAction, startPrice: number
 }
 
 function executionPriceFor(
+	action: TwOrderAction,
 	quote: { bid: number | null; ask: number | null; mid: number | null } | null | undefined
 ): number | null {
 	if (!quote || quote.bid === null || quote.ask === null) return null;
-	return quoteMidPrice(quote);
+	return quoteMidPrice(quote, action);
 }
 
 function sizePriceFor(action: TwOrderAction, startPrice: number): number | null {
@@ -203,7 +207,7 @@ export function computeAutoTradeProposal(
 
 	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
 		const quote = quotes[selectedTicker];
-		const limitPrice = executionPriceFor(quote);
+		const limitPrice = executionPriceFor('Buy to Open', quote);
 		const sizePrice = limitPrice === null ? null : sizePriceFor('Buy to Open', limitPrice);
 		if (limitPrice === null || sizePrice === null) return null;
 		const investable = account.excessCashBalance - cashCushion;
@@ -225,7 +229,7 @@ export function computeAutoTradeProposal(
 		const candidates = holdings
 			.map((pos) => {
 				const quote = quotes[pos.symbol];
-				const price = executionPriceFor(quote) ?? pos.closePrice ?? 0;
+				const price = executionPriceFor('Sell to Close', quote) ?? pos.closePrice ?? 0;
 				const sizePrice = price > 0 ? sizePriceFor('Sell to Close', price) ?? 0 : 0;
 				return { pos, price, sizePrice };
 			})

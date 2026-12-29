@@ -48,7 +48,6 @@
 			"dependsOn": [
 				"npm ci",
 				"npm run build",
-				"npm test",
 				"bump minor version",
 				"npm run build after bump",
 				"zip chrome webstore package",
@@ -57,7 +56,7 @@
 			"dependsOrder": "sequence",
 			"group": "build",
 			"problemMatcher": [],
-			"detail": "npm ci && npm run build && npm test && bump minor version && npm run build && zip dist to cash-manager-v<version>.zip && upload to the Chrome Web Store"
+			"detail": "npm ci && npm run build (with tests) && bump minor version && npm run build (with tests) && zip dist to cash-manager-v<version>.zip && upload to the Chrome Web Store"
 		}
 	]
 }

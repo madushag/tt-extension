@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./cws-service-account.json)",
+      "Read(./cws-uploader-service-account.json)",
+      "Read(./webstore.local.json)"
+    ]
+  }
+}

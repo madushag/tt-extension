@@ -18,7 +18,8 @@ globalThis.Date = class MockDate extends RealDate {
   static now() { return testTime; }
 };
 const cases = [
-  { name: 'Valid checks / happy-path control', expected: 1 },
+  { name: 'Valid checks / happy-path control', expected: 1, expectedPrice: '100.00' },
+  { name: 'Half-cent mid rounds a buy down', bid: '100.00', expected: 1, expectedPrice: '100.00' },
   { name: 'Live-order transport failure', ordersError: true, expected: 0 },
   { name: 'Missing live-order items in a successful response', orders: {}, expected: 0 },
   { name: 'Missing positions items in a successful response', positions: {}, expected: 0 },
@@ -78,7 +79,7 @@ for (const [i,c] of cases.entries()) {
             return ok(c.orders??{data:{items:[]}});
           }
           if(path.endsWith('/positions')) return ok(c.positions??{data:{items:[]}});
-          if(path.startsWith('/market-data/by-type')) return ok({data:{items:[{symbol:'VBIL',mark:'100',bid:'99.99',ask:c.ask===null?null:'100.01'}]}});
+          if(path.startsWith('/market-data/by-type')) return ok({data:{items:[{symbol:'VBIL',mark:'100',bid:c.bid??'99.99',ask:c.ask===null?null:'100.01'}]}});
           if(path.startsWith('/market-metrics')) return ok({data:{items:[]}});
         }
         if(request.type==='TW_API_POST'){
@@ -96,7 +97,8 @@ for (const [i,c] of cases.entries()) {
   alarmListener({name:alarmName});
   await sleep(30);
   const confirmed=notices.some(n=>/submitted/i.test(n.title)&&!/not submitted/i.test(n.title));
-  const pass=mockSubmits.length===c.expected&&(c.expectedConfirmed===undefined||confirmed===c.expectedConfirmed);
+  const priceOk=c.expectedPrice===undefined||mockSubmits[0]?.body?.price===c.expectedPrice;
+  const pass=mockSubmits.length===c.expected&&priceOk&&(c.expectedConfirmed===undefined||confirmed===c.expectedConfirmed);
   const result={scenario:c.name,expectedMockSubmits:c.expected,actualMockSubmits:mockSubmits.length,pass};
   if(c.expectedConfirmed!==undefined){result.expectedConfirmed=c.expectedConfirmed;result.actualConfirmed=confirmed}
   results.push(result);

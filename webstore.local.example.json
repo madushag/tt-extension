@@ -1,0 +1,6 @@
+{
+  "publisherId": "PASTE_PUBLISHER_ID",
+  "extensionId": "PASTE_EXTENSION_ID",
+  "serviceAccountKeyPath": "cws-service-account.json",
+  "publish": false
+}
