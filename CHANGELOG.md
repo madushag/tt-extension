@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Changed
+- Auto-Invest now buys whenever excess cash is above the cash cushion and covers at least one share, instead of waiting for more than $1,000.
+- Idle-cash notifications now use the configured cash cushion instead of a fixed $1,000.
+- Stopping Auto-Invest, or turning it off for an account, now requests cancellation of its unfilled Auto-Invest orders and shows the result.
 - When the bid and ask are one cent apart, an Auto-Invest order still unfilled after about a minute is cancelled and replaced at the ask for buys or the bid for sells.
 
 ### Removed

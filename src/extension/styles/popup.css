@@ -768,6 +768,28 @@ body {
 	background-color: #dc2626;
 }
 
+.auto-invest-stop-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.auto-invest-stop-result .refresh-btn {
+	flex-shrink: 0;
+	padding: 3px 9px;
+	font-size: 12px;
+}
+
+.auto-invest-stop-result:has(#auto-invest-stop-result-text:empty) {
+	padding: 0;
+	border: 0;
+}
+
+.auto-invest-stop-result-error {
+	color: #fca5a5;
+	background-color: #2d1515;
+	border-bottom-color: #7f1d1d;
+}
+
 .consent-dialog {
 	margin: auto;
 	max-width: 440px;

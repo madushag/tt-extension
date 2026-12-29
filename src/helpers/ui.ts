@@ -8,7 +8,7 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 const HELP_TIPS: Record<string, { topic: string; text: string }> = {
 	'auto-invest-banner': {
 		topic: 'Auto-Invest banner',
-		text: 'Auto-Invest is on for one or more accounts and can send live orders. Stop all Auto-Invest blocks new automatic orders. It does not cancel orders already sent.'
+		text: 'Auto-Invest is on for one or more accounts and can send live orders. Stop all Auto-Invest blocks new automatic orders and requests cancellation of unfilled Auto-Invest orders. An order may still fill before it is cancelled.'
 	},
 	'summary-bar': {
 		topic: 'summary bar',
@@ -20,7 +20,7 @@ const HELP_TIPS: Record<string, { topic: string; text: string }> = {
 	},
 	'auto-invest-row': {
 		topic: 'Auto-Invest',
-		text: 'Turns automatic cash-ETF orders on or off for this account. Automatic orders start at mid. On a one-cent spread, an order unfilled after about a minute is replaced at the ask for buys or the bid for sells. Otherwise, if unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.'
+		text: 'Turns automatic cash-ETF orders on or off for this account. Turning it off requests cancellation of this account’s unfilled Auto-Invest orders. Automatic orders start at mid. On a one-cent spread, an order unfilled after about a minute is replaced at the ask for buys or the bid for sells. Otherwise, if unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.'
 	},
 	'buy-shares': {
 		topic: 'Buy shares',

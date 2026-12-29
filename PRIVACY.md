@@ -27,7 +27,7 @@ Declining consent leaves the extension inactive for brokerage reads. You can lat
 
 Information is used to display account and cash-management information, provide notifications, calculate estimates, preview and submit user-directed orders, cancel supported orders, and, when explicitly enabled, evaluate and submit automated ETF orders.
 
-Auto-Invest is optional and requires account-specific consent. It can submit real orders without per-order confirmation. Users can disable it for individual accounts or use the global stop control to stop future automated orders. Disabling automation does not cancel orders already dispatched to or accepted by the broker.
+Auto-Invest is optional and requires account-specific consent. It can submit real orders without per-order confirmation. Users can disable it for individual accounts or use the global stop control to stop future automated orders. Disabling automation also requests cancellation of unfilled automated orders. Cancellation requires an open, logged-in tastytrade session, and an order may fill before the cancellation takes effect.
 
 ## Data storage and retention
 
@@ -62,7 +62,7 @@ You can:
 - Log out of tastytrade or remove the extension through Chrome's extension manager.
 - Contact the publisher with privacy questions or concerns.
 
-Clearing data, logging out, disabling automation, or uninstalling the extension does not cancel existing brokerage orders. Review and manage any working or unconfirmed orders directly with tastytrade.
+Clearing data, logging out, or uninstalling the extension does not cancel existing brokerage orders. Review and manage any working or unconfirmed orders directly with tastytrade.
 
 ## Chrome Web Store Limited Use
 

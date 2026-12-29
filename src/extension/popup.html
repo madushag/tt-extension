@@ -23,6 +23,11 @@
 		<button id="auto-invest-stop-all" class="auto-invest-stop-btn" type="button">Stop all Auto-Invest</button>
 	</div>
 
+	<div id="auto-invest-stop-result" class="auto-invest-banner auto-invest-stop-result">
+		<span id="auto-invest-stop-result-text" role="status"></span>
+		<button id="auto-invest-stop-result-dismiss" class="refresh-btn hidden" type="button">Dismiss</button>
+	</div>
+
 	<nav class="tab-bar" role="tablist">
 		<button class="tab-btn" type="button" role="tab" data-tab="vbil">Cash Allocations</button>
 		<button class="tab-btn" type="button" role="tab" data-tab="box">SPX Box</button>
@@ -320,7 +325,7 @@
 			<li>Orders are Day Limit orders at the current mid for your target cash ETF. When the bid and ask are one cent apart, an order still unfilled after about a minute is cancelled and replaced at the ask for buys or the bid for sells. Otherwise, if still unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.</li>
 			<li>It runs on your configured schedule whenever a logged-in tastytrade tab is open.</li>
 			<li>Risks include unexpected fills, wide spreads, margin interactions, API changes, and software bugs.</li>
-			<li>This setting stays on this device only. Use <strong>Stop all Auto-Invest</strong> to prevent new orders. Stop does not cancel orders already sent to the broker.</li>
+			<li>This setting stays on this device only. Turning Auto-Invest off or using <strong>Stop all Auto-Invest</strong> prevents new orders and requests cancellation of unfilled Auto-Invest orders. An order may still fill before it is cancelled.</li>
 			<li>Automatic orders run only during regular US market hours and skip stale quotes, wide spreads, incomplete broker data, and unconfirmed prior submissions.</li>
 		</ul>
 		<label class="box-checkbox consent-ack">

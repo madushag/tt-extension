@@ -296,17 +296,19 @@ While a logged-in tastytrade tab is open, Cash Manager checks accounts on the sc
 
 #### Buying and selling
 
-If estimated excess cash is above $1,000, it may buy the selected cash ETF, leaving the cash cushion uninvested. The buy is sized from the mid price, with room for a later one-cent reprice, plus estimated dry-run fees. If estimated excess cash is negative, it may sell cash-ETF shares at the mid price to restore the cushion.
+If estimated excess cash is above the cash cushion and can cover at least one share, it may buy the selected cash ETF, leaving the cash cushion uninvested. The buy is sized from the mid price, with room for a later one-cent reprice, plus estimated dry-run fees. If estimated excess cash is negative, it may sell cash-ETF shares at the mid price to restore the cushion.
 
 #### Order type and size
 
-Automatic orders are Day Limit orders. Buys and sells start at the current mid. If the mid falls between cents, buys round down and sells round up. If an automatic order is still unfilled after about a minute and the bid and ask are currently one cent apart, Cash Manager cancels the unfilled remainder and replaces it at the current ask for buys or the current bid for sells. This happens only when that price is more aggressive than the original order. Otherwise, if an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stop all Auto-Invest prevents that replacement; it does not cancel an order already sent.
+Automatic orders are Day Limit orders. Buys and sells start at the current mid. If the mid falls between cents, buys round down and sells round up. If an automatic order is still unfilled after about a minute and the bid and ask are currently one cent apart, Cash Manager cancels the unfilled remainder and replaces it at the current ask for buys or the current bid for sells. This happens only when that price is more aggressive than the original order. Otherwise, if an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stopping Auto-Invest prevents that replacement and requests cancellation of the unfilled order.
 
 ### Stopping it
 
-When Auto-Invest is on, the yellow banner at the top shows **Stop all Auto-Invest**. Stop prevents new automatic orders. It does not cancel orders already sent to tastytrade. Check working orders on tastytrade if you need them cancelled.
+When Auto-Invest is on, the yellow banner at the top shows **Stop all Auto-Invest**. Stop prevents new automatic orders and requests cancellation of unfilled Auto-Invest orders. Manual orders are left alone.
 
-You can also untick **Auto-Invest** on a single account.
+You can also untick **Auto-Invest** on a single account. That does the same for that account only.
+
+Cancellation needs an open, logged-in tastytrade tab. An order may still fill before it is cancelled, and shares already filled stay filled. If Cash Manager cannot confirm cancellation, check your working orders on tastytrade.
 
 ### Safeguards
 
@@ -334,7 +336,7 @@ A tastytrade dry-run must return a usable preview with buying-power and fee data
 
 ### Idle-cash notifications
 
-If Auto-Invest is off for an account, and that account has $1,000 or more in estimated idle excess cash, Chrome may show a notification. The same account is not notified more than once every 24 hours. Notifications do not include account names or balances.
+If Auto-Invest is off for an account, and that account's estimated idle excess cash is above the cash cushion, Chrome may show a notification. The same account is not notified more than once every 24 hours. Notifications do not include account names or balances.
 
 For notifications and Auto-Invest checks to run, Chrome must be open, you must have accepted the privacy disclosure, and a logged-in tastytrade tab must be available. Chrome’s timers are best-effort, so a check can happen later than the time you chose.
 
@@ -493,7 +495,7 @@ If Auto-Invest did nothing, it may be outside market hours, inside the 15-minute
 - Cash Manager can place real orders in your brokerage account.
 - Always read the dry-run preview before you submit.
 - Auto-Invest can trade without a per-order confirmation.
-- Stopping Auto-Invest does not cancel orders already sent.
+- Stopping Auto-Invest requests cancellation of unfilled Auto-Invest orders, but an order may still fill first.
 - Excess cash is an estimate. Check tastytrade before you trade.
 - SPX box spreads are complex option orders. Do not use that tab unless you understand them.
 - This extension is provided as-is, with no warranty.

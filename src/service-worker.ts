@@ -13,7 +13,6 @@ import {
 	AUTO_TRADE_COOLDOWN_MS,
 	AUTO_TRADE_LOCKS_STORAGE_KEY,
 	CHROME_ALARM_MIN_INTERVAL_MS,
-	EXCESS_CASH_NOTIFY_THRESHOLD,
 	IN_FLIGHT_ORDERS_STORAGE_KEY,
 	MSG_AUTO_TRADE_EXECUTED,
 	MSG_CLEAR_LOCAL_DATA,
@@ -51,6 +50,7 @@ import {
 	createTabTwPost,
 	dryRunEquityOrder,
 	dryRunFees,
+	fetchAccountNumbers,
 	fetchAccountOrderSnapshot,
 	fetchAllAccountExcessCash,
 	fetchAllLiveOrders,
@@ -90,6 +90,17 @@ let isChecking = false;
 let coordinatorChain: Promise<void> = Promise.resolve();
 let pauseRequested = false;
 let scheduledPeriodInMinutes: number | null = null;
+
+type WatchPassStops = { all: boolean; accounts: Set<string>; checked: Set<string> };
+let watchPassStops: WatchPassStops | null = null;
+
+function stoppedDuringWatchPass(accountNumber: string): boolean {
+	return Boolean(watchPassStops && (watchPassStops.all || watchPassStops.accounts.has(accountNumber)));
+}
+
+function markWatchStopped(watch: AutoOrderWatch, cancelRequested = watch.cancelRequested): AutoOrderWatch {
+	return { ...watch, stopped: true, cancelRequested, replacementLimitPrice: undefined };
+}
 
 function enqueueCoordinator<T>(work: () => Promise<T>): Promise<T> {
 	const run = coordinatorChain.then(work, work);
@@ -244,35 +255,49 @@ async function executeAutoTrade(
 		if ((await getUncertainOrderMap())[account.accountNumber]) return;
 		if (account.excessCashBalance === null) return;
 
-		const dryRun = await dryRunEquityOrder(
-			twPost,
-			account.accountNumber,
-			proposal.symbol,
-			proposal.quantity,
-			proposal.action,
-			'Limit',
-			'Day',
-			limitPrice,
-			AUTO_ORDER_TAG
-		);
+		const preview = (quantity: number) =>
+			dryRunEquityOrder(
+				twPost,
+				account.accountNumber,
+				proposal.symbol,
+				quantity,
+				proposal.action,
+				'Limit',
+				'Day',
+				limitPrice,
+				AUTO_ORDER_TAG
+			);
+		let dryRun = await preview(proposal.quantity);
 
 		if (hasBlockingWarnings(dryRun)) {
 			notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
 			return;
 		}
 
-		const fees = dryRunFees(dryRun);
-		const projected = projectedCashAfterOrder(
-			account.excessCashBalance,
-			proposal.action,
-			proposal.quantity,
-			limitPrice,
-			fees
-		);
 		const settings = await getAutoInvestSettings();
-		if (proposal.action === 'Buy to Open' && projected < settings.cashCushion) {
-			notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
-			return;
+		if (proposal.action === 'Buy to Open') {
+			const excessCash = account.excessCashBalance;
+			const projectedWith = (fees: number) =>
+				projectedCashAfterOrder(excessCash, proposal.action, proposal.quantity, limitPrice, fees);
+			const fees = dryRunFees(dryRun);
+			if (projectedWith(fees) < settings.cashCushion) {
+				const sizePrice = autoInvestRepricePrice(proposal.action, limitPrice) ?? limitPrice;
+				const fitted = Math.min(
+					proposal.quantity - 1,
+					Math.floor((excessCash - settings.cashCushion - fees) / sizePrice)
+				);
+				if (fitted <= 0) return;
+				proposal = { ...proposal, quantity: fitted };
+				dryRun = await preview(proposal.quantity);
+				if (hasBlockingWarnings(dryRun)) {
+					notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
+					return;
+				}
+				if (projectedWith(dryRunFees(dryRun)) < settings.cashCushion) {
+					notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
+					return;
+				}
+			}
 		}
 
 		await enqueueCoordinator(async () => {
@@ -437,6 +462,7 @@ async function submitWatchedReplacement(
 
 	let nextWatch: AutoOrderWatch | null = null;
 	await enqueueCoordinator(async () => {
+		if (stoppedDuringWatchPass(account.accountNumber)) return;
 		if (!(await autoInvestStillEnabled(account.accountNumber))) return;
 		if ((await getUncertainOrderMap())[account.accountNumber]) {
 			nextWatch = watch;
@@ -507,6 +533,7 @@ async function submitWatchedReplacement(
 				cancelRequested: false,
 				replacementLimitPrice: undefined
 			};
+			await setAutoOrderWatch(nextWatch).catch(() => undefined);
 		}
 		notifyAutoTradeResult('Auto-trade submitted', 'A cash ETF order was accepted by the broker.');
 		chrome.runtime
@@ -534,6 +561,30 @@ function replacementPriceFor(watch: AutoOrderWatch, quote: TickerQuote | null | 
 	return stored;
 }
 
+async function processStoppedWatch(
+	tabId: number,
+	watch: AutoOrderWatch,
+	live: LiveOrderItem | undefined
+): Promise<AutoOrderWatch | null> {
+	let status = live?.status;
+	if (!live) {
+		const snapshot = await fetchAccountOrderSnapshot(
+			createTabTwGet(tabId),
+			watch.accountNumber,
+			watch.orderId,
+			watchStartDate(watch)
+		);
+		if (!snapshot) return watch;
+		if (TERMINAL_ORDER_STATUSES.has(snapshot.status)) return null;
+		if (!PENDING_ORDER_STATUSES.has(snapshot.status)) return watch;
+		status = snapshot.status;
+	}
+	if (status === 'Cancel Requested') return watch.cancelRequested ? watch : markWatchStopped(watch, true);
+	if (watch.cancelRequested) return watch;
+	await cancelOrder(createTabTwDelete(tabId), watch.accountNumber, watch.orderId);
+	return markWatchStopped(watch, true);
+}
+
 async function processAutoOrderWatches(
 	tabId: number,
 	accounts: AccountExcessCash[],
@@ -541,7 +592,22 @@ async function processAutoOrderWatches(
 	liveOrders: LiveOrderItem[],
 	cashTickers: readonly string[]
 ): Promise<void> {
-	const watches = await getAutoOrderWatchMap();
+	watchPassStops = { all: false, accounts: new Set(), checked: new Set() };
+	try {
+		await runAutoOrderWatchPass(tabId, accounts, quotes, liveOrders, cashTickers);
+	} finally {
+		watchPassStops = null;
+	}
+}
+
+async function runAutoOrderWatchPass(
+	tabId: number,
+	accounts: AccountExcessCash[],
+	quotes: TickerQuotes,
+	liveOrders: LiveOrderItem[],
+	cashTickers: readonly string[]
+): Promise<void> {
+	const watches = await enqueueCoordinator(() => getAutoOrderWatchMap());
 	const accountsByNumber = new Map(accounts.map((account) => [account.accountNumber, account]));
 	const twGet = createTabTwGet(tabId);
 	const twDelete = createTabTwDelete(tabId);
@@ -550,6 +616,7 @@ async function processAutoOrderWatches(
 
 	for (const live of liveOrders) {
 		if (live.source !== AUTO_ORDER_TAG.source || watches[live.accountNumber] || !isAutoOrderAction(live.action)) continue;
+		if (live.status === 'Cancel Requested') continue;
 		const price = live.price ? Number.parseFloat(live.price) : NaN;
 		if (!Number.isFinite(price) || price <= 0) continue;
 		watches[live.accountNumber] = {
@@ -573,6 +640,18 @@ async function processAutoOrderWatches(
 		if (!account) continue;
 
 		const live = liveOrders.find((order) => order.accountNumber === accountNumber && order.id === watch.orderId);
+		if (stoppedDuringWatchPass(accountNumber)) continue;
+		if (watch.stopped) {
+			try {
+				const next = await processStoppedWatch(tabId, watch, live);
+				if (!next) delete watches[accountNumber];
+				else watches[accountNumber] = next;
+				if (next !== watch) changed = true;
+			} catch {
+				// Retry on the next watch alarm
+			}
+			continue;
+		}
 		if (live) {
 			if (watch.cancelRequested) continue;
 			if (watch.repriced) continue;
@@ -681,8 +760,222 @@ async function processAutoOrderWatches(
 		}
 	}
 
-	if (changed) await saveAutoOrderWatches(watches);
-	else await ensureWatchAlarm();
+	await enqueueCoordinator(async () => {
+		const stops = watchPassStops;
+		if (stops && (stops.all || stops.accounts.size > 0)) {
+			const latest = await getAutoOrderWatchMap();
+			for (const accountNumber of new Set([...Object.keys(watches), ...Object.keys(latest)])) {
+				if (!stoppedDuringWatchPass(accountNumber)) continue;
+				if (latest[accountNumber]) watches[accountNumber] = latest[accountNumber];
+				else if (watches[accountNumber] && !stops.checked.has(accountNumber)) {
+					watches[accountNumber] = markWatchStopped(watches[accountNumber]);
+				} else delete watches[accountNumber];
+			}
+			changed = true;
+		}
+		if (changed) await saveAutoOrderWatches(watches);
+		else await ensureWatchAlarm();
+	});
+}
+
+type StopCancelResult = { cancelled: number; failed: boolean; cancelledAccounts: string[] };
+
+function orderLookupAccount(accountNumber: string): AccountExcessCash {
+	return {
+		accountNumber,
+		accountName: accountNumber,
+		cashBalance: null,
+		futuresOvernightMargin: null,
+		cryptoMargin: null,
+		excessCashBalance: null,
+		balancesKnown: false
+	};
+}
+
+function stoppedWatchFromLive(live: LiveOrderItem, cancelRequested: boolean): AutoOrderWatch | null {
+	if (!isAutoOrderAction(live.action)) return null;
+	const parsed = live.price ? Number.parseFloat(live.price) : NaN;
+	const price = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+	return {
+		accountNumber: live.accountNumber,
+		orderId: live.id,
+		symbol: live.symbol,
+		action: live.action,
+		quantity: live.quantity,
+		startLimitPrice: price,
+		currentLimitPrice: price,
+		submittedAt: live.receivedAt ?? Date.now(),
+		repriced: true,
+		cancelRequested,
+		stopped: true
+	};
+}
+
+async function cancelPendingAutoOrders(scope: { accountNumber?: string; known?: string[] }): Promise<StopCancelResult> {
+	const result: StopCancelResult = { cancelled: 0, failed: false, cancelledAccounts: [] };
+	const inScope = (accountNumber: string): boolean => !scope.accountNumber || scope.accountNumber === accountNumber;
+	const stops = watchPassStops;
+	if (stops) {
+		if (scope.accountNumber) stops.accounts.add(scope.accountNumber);
+		else stops.all = true;
+		for (const accountNumber of [...stops.checked]) {
+			if (inScope(accountNumber)) stops.checked.delete(accountNumber);
+		}
+	}
+
+	const watches = await getAutoOrderWatchMap();
+	let watchesChanged = false;
+	for (const [accountNumber, watch] of Object.entries(watches)) {
+		if (!inScope(accountNumber)) continue;
+		watches[accountNumber] = markWatchStopped(watch);
+		watchesChanged = true;
+	}
+	if (watchesChanged) await saveAutoOrderWatches(watches);
+
+	try {
+		if (!(await hasPrivacyConsent())) throw new Error('Privacy consent is required');
+		const tabId = await findTastytradeTabId();
+		if (tabId === null) throw new Error('No tastytrade tab');
+		const twGet = createTabTwGet(tabId);
+		const twDelete = createTabTwDelete(tabId);
+		const [uncertain, inFlight] = await Promise.all([getUncertainOrderMap(), getInFlightOrders()]);
+
+		const accountNumbers = new Set<string>();
+		if (scope.accountNumber) {
+			accountNumbers.add(scope.accountNumber);
+		} else {
+			for (const accountNumber of [
+				...(scope.known ?? []),
+				...Object.keys(watches),
+				...Object.keys(uncertain),
+				...Object.keys(inFlight)
+			]) {
+				accountNumbers.add(accountNumber);
+			}
+			try {
+				for (const accountNumber of await fetchAccountNumbers(twGet)) accountNumbers.add(accountNumber);
+			} catch {
+				result.failed = true;
+			}
+		}
+
+		for (const accountNumber of accountNumbers) {
+			let liveOrders: LiveOrderItem[];
+			try {
+				liveOrders = await fetchAllLiveOrders(twGet, [orderLookupAccount(accountNumber)], { strict: true });
+			} catch {
+				result.failed = true;
+				continue;
+			}
+			stops?.checked.add(accountNumber);
+
+			const watch = watches[accountNumber];
+			const pending = liveOrders.filter(
+				(order) =>
+					order.source === AUTO_ORDER_TAG.source || (order.id === watch?.orderId && !order.source)
+			);
+
+			let nextWatch: AutoOrderWatch | null = null;
+			let accountCancelled = false;
+			for (const order of pending) {
+				const sameWatch = watch?.orderId === order.id ? watch : undefined;
+				let requested = order.status === 'Cancel Requested' || Boolean(sameWatch?.cancelRequested);
+				if (!requested) {
+					try {
+						await cancelOrder(twDelete, accountNumber, order.id);
+						requested = true;
+					} catch {
+						result.failed = true;
+					}
+				}
+				if (requested) {
+					result.cancelled += 1;
+					accountCancelled = true;
+				}
+				const candidate = sameWatch ? markWatchStopped(sameWatch, requested) : stoppedWatchFromLive(order, requested);
+				if (candidate && (!nextWatch || (nextWatch.cancelRequested && !candidate.cancelRequested))) {
+					nextWatch = candidate;
+				}
+			}
+
+			if (watch && !pending.some((order) => order.id === watch.orderId)) {
+				try {
+					const snapshot = await fetchAccountOrderSnapshot(twGet, accountNumber, watch.orderId, watchStartDate(watch));
+					if (!snapshot || (!PENDING_ORDER_STATUSES.has(snapshot.status) && !TERMINAL_ORDER_STATUSES.has(snapshot.status))) {
+						result.failed = true;
+						nextWatch ??= watch;
+					} else if (PENDING_ORDER_STATUSES.has(snapshot.status)) {
+						if (snapshot.source && snapshot.source !== AUTO_ORDER_TAG.source) {
+							result.failed = true;
+						} else {
+							let requested = snapshot.status === 'Cancel Requested' || watch.cancelRequested;
+							if (!requested) {
+								try {
+									await cancelOrder(twDelete, accountNumber, watch.orderId);
+									requested = true;
+								} catch {
+									result.failed = true;
+								}
+							}
+							if (requested) {
+								result.cancelled += 1;
+								accountCancelled = true;
+							}
+							if (!nextWatch || !requested) nextWatch = markWatchStopped(watch, requested);
+						}
+					}
+				} catch {
+					result.failed = true;
+					nextWatch ??= watch;
+				}
+			}
+
+			if ((uncertain[accountNumber] || inFlight[accountNumber]?.dispatched) && pending.length === 0) {
+				result.failed = true;
+			}
+
+			if (accountCancelled) result.cancelledAccounts.push(accountNumber);
+			if (nextWatch) {
+				watches[accountNumber] = nextWatch;
+				watchesChanged = true;
+			} else if (watch) {
+				delete watches[accountNumber];
+				watchesChanged = true;
+			}
+		}
+	} catch {
+		result.failed = true;
+	}
+
+	if (watchesChanged) await saveAutoOrderWatches(watches).catch(() => undefined);
+	return result;
+}
+
+function stopResultMessage(result: StopCancelResult): string {
+	if (result.failed) {
+		return 'Auto-Invest stopped. Some unfilled Auto-Invest orders may still be open. Check working orders in tastytrade.';
+	}
+	if (result.cancelled > 0) {
+		const orders = result.cancelled === 1 ? 'order' : 'orders';
+		return `Auto-Invest stopped. Cancellation requested for ${result.cancelled} unfilled Auto-Invest ${orders}.`;
+	}
+	return 'Auto-Invest stopped. No new orders will be submitted.';
+}
+
+async function stopAndCancelAutoOrders(scope: { accountNumber?: string; known?: string[] }) {
+	let result: StopCancelResult;
+	try {
+		result = await cancelPendingAutoOrders(scope);
+	} catch {
+		result = { cancelled: 0, failed: true, cancelledAccounts: [] };
+	}
+	return {
+		ok: true,
+		cancelledOrders: result.cancelled,
+		cancelFailed: result.failed,
+		cancelledAccounts: result.cancelledAccounts,
+		message: stopResultMessage(result)
+	};
 }
 
 async function checkAutoOrderWatches(): Promise<void> {
@@ -801,7 +1094,7 @@ async function checkExcessCash(): Promise<void> {
 				continue;
 			}
 
-			if (account.excessCashBalance !== null && account.excessCashBalance >= EXCESS_CASH_NOTIFY_THRESHOLD) {
+			if (account.excessCashBalance !== null && account.excessCashBalance > settings.cashCushion) {
 				const lastNotifiedAt = notified[key];
 				if (typeof lastNotifiedAt !== 'number' || now - lastNotifiedAt >= NOTIFY_REPEAT_INTERVAL_MS) {
 					notifyExcessCash();
@@ -877,8 +1170,9 @@ async function ensureWatchAlarm(): Promise<void> {
 	const now = Date.now();
 	const fast = Object.values(watches).some(
 		(watch) =>
-			!watch.repriced &&
-			(watch.cancelRequested || now - watch.submittedAt < AUTO_ORDER_REPRICE_AFTER_MS)
+			(watch.stopped && !watch.cancelRequested) ||
+			(!watch.repriced &&
+			(watch.cancelRequested || now - watch.submittedAt < AUTO_ORDER_REPRICE_AFTER_MS))
 	);
 	const periodInMinutes = fast ? AUTO_ORDER_FAST_WATCH_PERIOD_MINUTES : AUTO_ORDER_WATCH_PERIOD_MINUTES;
 
@@ -934,20 +1228,14 @@ if (chrome.runtime.onMessage) {
 				else delete current[accountNumber];
 				pauseRequested = Object.values(current).every((flag) => !flag);
 				await localSet(AUTO_INVEST_ACCOUNTS_STORAGE_KEY, current);
+				if (!enabled) return stopAndCancelAutoOrders({ accountNumber });
 				return { ok: true };
 			}
 			if (type === MSG_STOP_ALL_AUTO_INVEST) {
 				pauseRequested = true;
+				const previous = await getAutoInvestAccounts().catch((): AutoInvestAccounts => ({}));
 				await localRemove(AUTO_INVEST_ACCOUNTS_STORAGE_KEY);
-				const inFlight = await getInFlightOrders();
-				const dispatched = Object.values(inFlight).some((entry) => entry.dispatched);
-				return {
-					ok: true,
-					dispatchedOrdersRemain: dispatched,
-					message: dispatched
-						? 'Auto-Invest stopped. Orders already sent to the broker are not cancelled.'
-						: 'Auto-Invest stopped. No new orders will be submitted.'
-				};
+				return stopAndCancelAutoOrders({ known: Object.keys(previous) });
 			}
 			if (type === MSG_RESOLVE_UNCERTAIN_ORDER) {
 				const accountNumber = typeof message.accountNumber === 'string' ? message.accountNumber : '';

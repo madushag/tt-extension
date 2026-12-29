@@ -129,21 +129,54 @@ async function getAutoInvestAccounts(): Promise<AutoInvestMap> {
 	return readAutoInvestAccounts();
 }
 
-async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Promise<void> {
+type AutoInvestStopResponse = {
+	ok?: boolean;
+	message?: string;
+	error?: string;
+	cancelledOrders?: number;
+	cancelFailed?: boolean;
+	cancelledAccounts?: string[];
+};
+
+async function setAutoInvestAccount(accountNumber: string, enabled: boolean): Promise<AutoInvestStopResponse> {
 	const response = (await chrome.runtime.sendMessage({
 		type: MSG_SET_AUTO_INVEST,
 		accountNumber,
 		enabled
-	})) as { ok?: boolean; error?: string } | undefined;
+	})) as AutoInvestStopResponse | undefined;
 	if (!response?.ok) throw new Error(response?.error || 'Failed to update Auto-Invest');
+	return response;
 }
 
-async function stopAllAutoInvest(): Promise<string> {
+async function stopAllAutoInvest(): Promise<AutoInvestStopResponse> {
 	const response = (await chrome.runtime.sendMessage({ type: MSG_STOP_ALL_AUTO_INVEST })) as
-		| { ok?: boolean; message?: string; error?: string }
+		| AutoInvestStopResponse
 		| undefined;
 	if (!response?.ok) throw new Error(response?.error || 'Failed to stop Auto-Invest');
-	return response.message || 'Auto-Invest stopped. Orders already sent to the broker are not cancelled.';
+	return response;
+}
+
+function setAutoInvestStopResult(message: string, isError = false): void {
+	const resultEl = document.getElementById('auto-invest-stop-result');
+	const textEl = document.getElementById('auto-invest-stop-result-text');
+	const dismissBtn = document.getElementById('auto-invest-stop-result-dismiss');
+	if (!resultEl || !textEl || !dismissBtn) return;
+	textEl.textContent = message;
+	resultEl.classList.toggle('auto-invest-stop-result-error', isError);
+	dismissBtn.classList.toggle('hidden', !message);
+}
+
+function showAutoInvestStopResult(response: AutoInvestStopResponse): void {
+	setAutoInvestStopResult(
+		response.message || 'Auto-Invest stopped. Check working orders in tastytrade.',
+		Boolean(response.cancelFailed) || !response.message
+	);
+	const accounts = response.cancelledAccounts ?? [];
+	if (accounts.length > 0) {
+		window.setTimeout(() => {
+			for (const accountNumber of accounts) cardRefreshers.get(accountNumber)?.();
+		}, 1500);
+	}
 }
 
 function confirmPrivacyDisclosure(): Promise<boolean> {
@@ -229,7 +262,7 @@ function renderAutoInvestBanner(autoInvestMap: AutoInvestMap): void {
 	if (!banner || !textEl) return;
 	const count = Object.values(autoInvestMap).filter(Boolean).length;
 	banner.classList.toggle('hidden', count === 0);
-	textEl.textContent = `Auto-Invest is active on ${count} ${count === 1 ? 'account' : 'accounts'} and can submit live orders. Stop prevents new orders; it does not cancel orders already sent to the broker.`;
+	textEl.textContent = `Auto-Invest is active on ${count} ${count === 1 ? 'account' : 'accounts'} and can submit live orders. Stop prevents new orders and cancels unfilled Auto-Invest orders.`;
 }
 
 async function refreshAutoInvestBanner(): Promise<void> {
@@ -1208,13 +1241,21 @@ function renderAccountCard(
 			if (!(await confirmAutoInvest(account))) return;
 			autoCheckbox.checked = true;
 		}
+		autoCheckbox.disabled = true;
 		try {
-			await setAutoInvestAccount(account.accountNumber, enabled);
+			const response = await setAutoInvestAccount(account.accountNumber, enabled);
 			autoInvestMap[account.accountNumber] = enabled;
 			renderAutoProposal(enabled);
-			if (enabled) recordSupportAction();
+			if (enabled) {
+				setAutoInvestStopResult('');
+				recordSupportAction();
+			} else if (response.cancelFailed || (response.cancelledOrders ?? 0) > 0) {
+				showAutoInvestStopResult(response);
+			}
 		} catch {
 			autoCheckbox.checked = !enabled;
+		} finally {
+			autoCheckbox.disabled = false;
 		}
 	});
 
@@ -1753,6 +1794,7 @@ function initSettingsTab(): void {
 		}
 		void chrome.runtime.sendMessage({ type: MSG_CLEAR_LOCAL_DATA }).then(async () => {
 			setSettingsStatus('Local data cleared.');
+			setAutoInvestStopResult('');
 			if (await ensurePrivacyConsent()) {
 				await maybeShowWhatsNew();
 				void maybeShowSupportNudge();
@@ -1859,13 +1901,21 @@ document.addEventListener('DOMContentLoaded', () => {
 		});
 	});
 
-	document.getElementById('auto-invest-stop-all')?.addEventListener('click', () => {
+	const stopAllBtn = document.getElementById('auto-invest-stop-all') as HTMLButtonElement | null;
+	stopAllBtn?.addEventListener('click', () => {
+		stopAllBtn.disabled = true;
+		setAutoInvestStopResult('Stopping Auto-Invest and cancelling unfilled orders...');
+		document.getElementById('auto-invest-stop-result-dismiss')?.classList.add('hidden');
 		void stopAllAutoInvest()
-			.then((message) => {
-				const textEl = document.getElementById('auto-invest-banner-text');
-				if (textEl) textEl.textContent = message;
-			})
-			.catch(() => undefined);
+			.then(showAutoInvestStopResult)
+			.catch(() => setAutoInvestStopResult('Could not confirm that Auto-Invest stopped. Check working orders in tastytrade.', true))
+			.finally(() => {
+				stopAllBtn.disabled = false;
+			});
+	});
+	document.getElementById('auto-invest-stop-result-dismiss')?.addEventListener('click', () => {
+		setAutoInvestStopResult('');
+		refreshBtn?.focus();
 	});
 	void refreshAutoInvestBanner();
 

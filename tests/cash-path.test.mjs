@@ -32,6 +32,18 @@ describe('cash path', () => {
 		assert.equal(proposal?.quantity, 24);
 	});
 
+	it('buys above the cash cushion once one share is affordable', () => {
+		const quotes = {
+			VBIL: { price: 75.52, bid: 75.52, mid: 75.525, ask: 75.53, dividendYield: null, updatedAt: Date.now(), tradingHalted: false }
+		};
+		const propose = (excessCashBalance, cushion = 500) =>
+			computeAutoTradeProposal({ ...account, excessCashBalance }, quotes, 'VBIL', [], cushion);
+		assert.equal(propose(636.11)?.quantity, 1);
+		assert.equal(propose(550), null);
+		assert.equal(propose(500), null);
+		assert.equal(propose(636.11, 600), null);
+	});
+
 	it('returns null when balances are unknown or the ask is missing', () => {
 		assert.equal(computeAutoTradeProposal({ ...account, balancesKnown: false }, {}), null);
 		assert.equal(

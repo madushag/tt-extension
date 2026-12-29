@@ -37,7 +37,9 @@ const cases = [
   { name: 'Unfilled buy on one-cent spread moves to ask', bid:'100.00', watch:{action:'Buy to Open',price:100}, expected: 1, expectedPrice:'100.01' },
   { name: 'Unfilled sell on one-cent spread moves to bid', bid:'100.00', watch:{action:'Sell to Close',price:100.01}, expected: 1, expectedPrice:'100.00' },
   { name: 'Unfilled order on wider spread waits', watch:{action:'Buy to Open',price:100}, expected: 0 },
-  { name: 'Unfilled order under a minute waits', bid:'100.00', watch:{action:'Buy to Open',price:100,age:30_000}, expected: 0 }
+  { name: 'Unfilled order under a minute waits', bid:'100.00', watch:{action:'Buy to Open',price:100,age:30_000}, expected: 0 },
+  { name: 'Stop all cancels unfilled Auto-Invest order', bid:'100.00', watch:{action:'Buy to Open',price:100}, stop:{type:'STOP_ALL_AUTO_INVEST'}, expected: 0 },
+  { name: 'Disabling one account cancels its unfilled Auto-Invest order', bid:'100.00', watch:{action:'Buy to Open',price:100}, stop:{type:'SET_AUTO_INVEST',accountNumber:id,enabled:false}, expected: 0 }
 ];
 
 const sleep = ms => new Promise(r => setTimeout(r,ms));
@@ -53,7 +55,7 @@ for (const [i,c] of cases.entries()) {
   const watchedOrder = status => ({id:'WATCHED',status,price:c.watch.price.toFixed(2),source:'tw-cash-ext-auto',legs:[{symbol:'VBIL',action:c.watch.action,quantity:10,fills:[]}]});
   const sync = {twAutoInvestSettings:{frequencyPreset:'daily',customValue:30,customUnit:'minutes',cashCushion:500}};
   const mockSubmits = [], notices = [];
-  let alarmListener;
+  let alarmListener, messageListener;
   const makeStore = (data, isLocal=false) => ({
     async get(keys) {
       const out = {};
@@ -71,7 +73,7 @@ for (const [i,c] of cases.entries()) {
     storage:{local:makeStore(local,true),sync:makeStore(sync),onChanged:{addListener(){}}},
     sidePanel:{async setPanelBehavior(){}},
     alarms:{async clear(){return true},async create(){},onAlarm:{addListener(fn){alarmListener=fn}}},
-    runtime:{onInstalled:{addListener(){}},onStartup:{addListener(){}},async sendMessage(){}},
+    runtime:{onInstalled:{addListener(){}},onStartup:{addListener(){}},onMessage:{addListener(fn){messageListener=fn}},async sendMessage(){}},
     notifications:{async create(_id,payload){notices.push(payload);return _id}},
     tabs:{
       async getCurrent(){return undefined},
@@ -83,7 +85,7 @@ for (const [i,c] of cases.entries()) {
           if(path.endsWith('/balances')) return ok({data:{'account-number':id,'cash-balance':'2500','futures-overnight-margin-requirement':c.margin??'0','cryptocurrency-margin-requirement':'0'}});
           if(path.endsWith('/orders/live')){
             if(c.ordersError) throw new Error('Mock lookup error');
-            if(c.watch) return ok({data:{items:cancelled?[]:[watchedOrder('Live')]}});
+            if(c.watch) return ok({data:{items:[...(cancelled?[]:[watchedOrder('Live')]),...(c.stop?[{id:'MANUAL',status:'Live',price:'100.00',source:'tw-cash-ext-manual',legs:[{symbol:'OTHER',action:'Buy to Open',quantity:1}]}]:[])]}});
             return ok(c.orders??{data:{items:[]}});
           }
           if(c.watch && path.includes('/orders?')) return ok({data:{items:[watchedOrder(cancelled?'Cancelled':'Live')]}});
@@ -107,7 +109,14 @@ for (const [i,c] of cases.entries()) {
     }
   };
   await import(pathToFileURL(resolve(dist,'service-worker.js')).href+'?probe='+i);
-  if(c.watch){
+  let stopOk = true;
+  if(c.stop){
+    const send = message => new Promise(r => messageListener(message, {}, r));
+    const response = await send(c.stop);
+    stopOk = response.ok && response.cancelledOrders===1 && !response.cancelFailed && cancelled;
+    await send({type:'SET_AUTO_INVEST',accountNumber:id,enabled:true});
+    alarmListener({name:'auto-order-watch'});
+  } else if(c.watch){
     alarmListener({name:'auto-order-watch'});
     await sleep(30);
     alarmListener({name:'auto-order-watch'});
@@ -117,7 +126,7 @@ for (const [i,c] of cases.entries()) {
   await sleep(30);
   const confirmed=notices.some(n=>/submitted/i.test(n.title)&&!/not submitted/i.test(n.title));
   const priceOk=c.expectedPrice===undefined||mockSubmits[0]?.body?.price===c.expectedPrice;
-  const pass=mockSubmits.length===c.expected&&priceOk&&(c.expectedConfirmed===undefined||confirmed===c.expectedConfirmed);
+  const pass=stopOk&&mockSubmits.length===c.expected&&priceOk&&(c.expectedConfirmed===undefined||confirmed===c.expectedConfirmed);
   const result={scenario:c.name,expectedMockSubmits:c.expected,actualMockSubmits:mockSubmits.length,pass};
   if(c.expectedConfirmed!==undefined){result.expectedConfirmed=c.expectedConfirmed;result.actualConfirmed=confirmed}
   results.push(result);

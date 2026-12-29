@@ -52,7 +52,7 @@ How to use these screens is in the [User Guide](USER_GUIDE.md).
 >
 > **Use this feature strictly at your own discretion and risk.** This extension is provided "as is" under the MIT License without warranty of any kind. You are solely responsible for monitoring your accounts, open orders, and positions, and for any financial gains or losses resulting from its use.
 
-Auto-Invest is off by default, saved on this device only, and can be stopped with **Stop all Auto-Invest**. Stop prevents new automatic orders. It does **not** cancel orders already sent to tastytrade.
+Auto-Invest is off by default, saved on this device only, and can be stopped with **Stop all Auto-Invest**. Stopping Auto-Invest, or turning it off for an account, prevents new automatic orders and requests cancellation of unfilled Auto-Invest orders. Cancellation needs an open, logged-in tastytrade tab, and an order may still fill before it is cancelled.
 
 ---
 

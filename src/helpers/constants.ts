@@ -23,7 +23,6 @@ export const CASH_TICKER_PATTERN = /^[A-Z][A-Z0-9.-]{0,9}$/;
 export const ACCOUNT_CHECK_ALARM_NAME = 'excess-cash-check';
 export const AUTO_ORDER_WATCH_ALARM_NAME = 'auto-order-watch';
 export const ACCOUNT_CHECK_INTERVAL_MINUTES = 0.5;
-export const EXCESS_CASH_NOTIFY_THRESHOLD = 1000;
 export const AUTO_INVEST_CUSHION = 500;
 export const AUTO_INVEST_TICKER = 'VBIL';
 export const NOTIFY_REPEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;

@@ -327,4 +327,5 @@ export interface AutoOrderWatch {
 	repriced: boolean;
 	cancelRequested: boolean;
 	replacementLimitPrice?: number;
+	stopped?: boolean;
 }

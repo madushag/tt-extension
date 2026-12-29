@@ -5,7 +5,6 @@ import {
 	AUTO_ORDER_TAG,
 	DEFAULT_MAX_ORDER_NOTIONAL,
 	DEFAULT_MAX_ORDER_QUANTITY,
-	EXCESS_CASH_NOTIFY_THRESHOLD,
 	DEFAULT_CASH_TICKERS,
 	MANUAL_ORDER_TAG,
 	MAX_AUTO_SPREAD_RATIO,
@@ -225,7 +224,7 @@ export function computeAutoTradeProposal(
 ): AutoTradeProposal | null {
 	if (!account.balancesKnown || account.excessCashBalance === null) return null;
 
-	if (account.excessCashBalance > EXCESS_CASH_NOTIFY_THRESHOLD) {
+	if (account.excessCashBalance > cashCushion) {
 		const quote = quotes[selectedTicker];
 		const limitPrice = executionPriceFor('Buy to Open', quote);
 		const sizePrice = limitPrice === null ? null : sizePriceFor('Buy to Open', limitPrice);
@@ -240,7 +239,7 @@ export function computeAutoTradeProposal(
 			symbol: selectedTicker,
 			quantity,
 			limitPrice,
-			reason: `Excess > $${EXCESS_CASH_NOTIFY_THRESHOLD.toLocaleString()} (keeping $${cashCushion.toLocaleString()} cushion; sized at mid)`
+			reason: `Excess above $${cashCushion.toLocaleString()} cushion (sized at mid)`
 		};
 	}
 
@@ -706,6 +705,11 @@ async function fetchAccounts(twGet: TwGet): Promise<TwAccountSummary[]> {
 		});
 	}
 	return accounts;
+}
+
+export async function fetchAccountNumbers(twGet: TwGet): Promise<string[]> {
+	const accounts = await fetchAccounts(twGet);
+	return accounts.map((account) => account['account-number']);
 }
 
 function parseRequiredBalanceField(data: Record<string, unknown>, field: string): number | null {
