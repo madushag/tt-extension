@@ -26,6 +26,7 @@ import {
 	NOTIFY_REPEAT_INTERVAL_MS,
 	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
+import { diag, diagAccount, diagError, setDiagTab } from './helpers/diag.js';
 import { grantPrivacyConsent, hasPrivacyConsent } from './helpers/privacy.js';
 import {
 	clearSecureStorage,
@@ -236,6 +237,26 @@ function hasConflictingPendingOrder(
 	);
 }
 
+function diagOrder(order: LiveOrderItem): Record<string, unknown> {
+	return { id: order.id, symbol: order.symbol, action: order.action, quantity: order.quantity, price: order.price, status: order.status, source: order.source };
+}
+
+function diagWatch(watch: AutoOrderWatch): Record<string, unknown> {
+	const { accountNumber, ...rest } = watch;
+	return { acct: diagAccount(accountNumber), ...rest, ageSec: Math.round((Date.now() - watch.submittedAt) / 1000) };
+}
+
+function diagQuote(quote: TickerQuote | null | undefined): Record<string, unknown> | null {
+	if (!quote) return null;
+	return {
+		bid: quote.bid,
+		ask: quote.ask,
+		mid: quote.mid,
+		halted: quote.tradingHalted,
+		ageSec: quote.updatedAt === null ? null : Math.round((Date.now() - quote.updatedAt) / 1000)
+	};
+}
+
 async function autoInvestStillEnabled(accountNumber: string): Promise<boolean> {
 	if (pauseRequested) return false;
 	const latestAutoInvest = await getAutoInvestAccounts();
@@ -252,10 +273,14 @@ async function executeAutoTrade(
 	const twPost = createTabTwPost(tabId);
 	const twGet = createTabTwGet(tabId);
 
+	const acct = diagAccount(account.accountNumber);
+	const skip = (reason: string, details: Record<string, unknown> = {}) => diag('order', `skip: ${reason}`, { acct, ...details });
+
 	try {
-		if (!(await autoInvestStillEnabled(account.accountNumber))) return;
-		if ((await getUncertainOrderMap())[account.accountNumber]) return;
-		if (account.excessCashBalance === null) return;
+		if (!(await autoInvestStillEnabled(account.accountNumber))) return skip('disabled');
+		if ((await getUncertainOrderMap())[account.accountNumber]) return skip('uncertain order');
+		if (account.excessCashBalance === null) return skip('unknown balance');
+		diag('order', 'dry-run', { acct, action: proposal.action, symbol: proposal.symbol, quantity: proposal.quantity, limitPrice });
 
 		const preview = (quantity: number) =>
 			dryRunEquityOrder(
@@ -272,6 +297,7 @@ async function executeAutoTrade(
 		let dryRun = await preview(proposal.quantity);
 
 		if (hasBlockingWarnings(dryRun)) {
+			skip('dry-run warnings', { warnings: dryRun.data?.warnings });
 			notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
 			return;
 		}
@@ -288,14 +314,17 @@ async function executeAutoTrade(
 					proposal.quantity - 1,
 					Math.floor((excessCash - settings.cashCushion - fees) / sizePrice)
 				);
-				if (fitted <= 0) return;
+				if (fitted <= 0) return skip('no share fits after fees', { fees, excessCash, cushion: settings.cashCushion });
+				diag('order', 'resized for fees', { acct, from: proposal.quantity, to: fitted, fees });
 				proposal = { ...proposal, quantity: fitted };
 				dryRun = await preview(proposal.quantity);
 				if (hasBlockingWarnings(dryRun)) {
+					skip('dry-run warnings', { warnings: dryRun.data?.warnings });
 					notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
 					return;
 				}
 				if (projectedWith(dryRunFees(dryRun)) < settings.cashCushion) {
+					skip('below cushion after fees');
 					notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
 					return;
 				}
@@ -303,27 +332,27 @@ async function executeAutoTrade(
 		}
 
 		await enqueueCoordinator(async () => {
-			if (!(await autoInvestStillEnabled(account.accountNumber))) return;
-			if (await isAutoTradeLocked(account.accountNumber)) return;
-			if ((await getUncertainOrderMap())[account.accountNumber]) return;
+			if (!(await autoInvestStillEnabled(account.accountNumber))) return skip('disabled');
+			if (await isAutoTradeLocked(account.accountNumber)) return skip('cooldown');
+			if ((await getUncertainOrderMap())[account.accountNumber]) return skip('uncertain order');
 
 			await setAutoTradeLock(account.accountNumber);
 			await setInFlight(account.accountNumber, false);
 
 			if (!(await autoInvestStillEnabled(account.accountNumber))) {
 				await clearInFlight(account.accountNumber);
-				return;
+				return skip('disabled');
 			}
 
 			const latestOrders = await fetchAllLiveOrders(twGet, [account], { strict: true, cashTickers });
 			if (hasConflictingPendingOrder(latestOrders, account.accountNumber, proposal, cashTickers)) {
 				await clearInFlight(account.accountNumber);
-				return;
+				return skip('conflicting pending order', { orders: latestOrders.map(diagOrder) });
 			}
 
 			if (!(await autoInvestStillEnabled(account.accountNumber))) {
 				await clearInFlight(account.accountNumber);
-				return;
+				return skip('disabled');
 			}
 
 			await setInFlight(account.accountNumber, true);
@@ -340,6 +369,13 @@ async function executeAutoTrade(
 			);
 			const confirmed = parseConfirmedSubmit(res);
 			await clearInFlight(account.accountNumber);
+			diag('order', confirmed ? 'submitted' : 'submit unconfirmed', {
+				acct,
+				quantity: proposal.quantity,
+				limitPrice,
+				orderId: res?.data?.order?.id,
+				status: res?.data?.order?.status
+			});
 
 			if (confirmed && confirmed.status !== 'Filled') {
 				await setAutoOrderWatch({
@@ -382,6 +418,7 @@ async function executeAutoTrade(
 				});
 		});
 	} catch (error) {
+		diag('order', 'failed', { acct, error: diagError(error) });
 		await clearInFlight(account.accountNumber).catch(() => undefined);
 		notifyAutoTradeResult(
 			'Auto-trade failed',
@@ -434,7 +471,12 @@ async function submitWatchedReplacement(
 ): Promise<AutoOrderWatch | null> {
 	const twPost = createTabTwPost(tabId);
 	const twGet = createTabTwGet(tabId);
-	if (!(await autoInvestStillEnabled(account.accountNumber))) return null;
+	const acct = diagAccount(account.accountNumber);
+	const log = (message: string, details: Record<string, unknown> = {}) => diag('replace', message, { acct, ...details });
+	if (!(await autoInvestStillEnabled(account.accountNumber))) {
+		log('drop: disabled');
+		return null;
+	}
 	if ((await getUncertainOrderMap())[account.accountNumber]) return watch;
 	if (account.excessCashBalance === null) return watch;
 
@@ -443,13 +485,16 @@ async function submitWatchedReplacement(
 	const isBuy = watch.action === 'Buy to Open';
 	const affordable = (fees: number) => Math.floor((excessCash - settings.cashCushion - fees) / limitPrice);
 	if (isBuy) {
+		const requested = quantity;
 		quantity = Math.min(
 			quantity,
 			affordable(0),
 			settings.maxOrderQuantity,
 			Math.floor(settings.maxOrderNotional / limitPrice)
 		);
+		if (quantity !== requested) log('resized to fit cushion', { requested, quantity, excessCash, cushion: settings.cashCushion, limitPrice });
 		if (quantity <= 0) {
+			log('drop: no share fits');
 			notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
 			return null;
 		}
@@ -467,8 +512,10 @@ async function submitWatchedReplacement(
 			limitPrice,
 			AUTO_ORDER_TAG
 		);
+	log('dry-run', { action: watch.action, symbol: watch.symbol, quantity, limitPrice, excessCash });
 	let dryRun = await preview();
 	if (hasBlockingWarnings(dryRun)) {
+		log('drop: dry-run warnings', { warnings: dryRun.data?.warnings });
 		notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
 		return null;
 	}
@@ -479,16 +526,20 @@ async function submitWatchedReplacement(
 		const fees = dryRunFees(dryRun);
 		if (projectedWith(fees) < settings.cashCushion) {
 			quantity = Math.min(quantity - 1, affordable(fees));
+			log('resized for fees', { quantity, fees });
 			if (quantity <= 0) {
+				log('drop: no share fits after fees');
 				notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
 				return null;
 			}
 			dryRun = await preview();
 			if (hasBlockingWarnings(dryRun)) {
+				log('drop: dry-run warnings', { warnings: dryRun.data?.warnings });
 				notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
 				return null;
 			}
 			if (projectedWith(dryRunFees(dryRun)) < settings.cashCushion) {
+				log('drop: below cushion after fees');
 				notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
 				return null;
 			}
@@ -497,8 +548,10 @@ async function submitWatchedReplacement(
 
 	let nextWatch: AutoOrderWatch | null = null;
 	await enqueueCoordinator(async () => {
-		if (stoppedDuringWatchPass(account.accountNumber)) return;
-		if (!(await autoInvestStillEnabled(account.accountNumber))) return;
+		if (stoppedDuringWatchPass(account.accountNumber) || !(await autoInvestStillEnabled(account.accountNumber))) {
+			log('drop: stopped');
+			return;
+		}
 		if ((await getUncertainOrderMap())[account.accountNumber]) {
 			nextWatch = watch;
 			return;
@@ -520,12 +573,14 @@ async function submitWatchedReplacement(
 			)
 		) {
 			await clearInFlight(account.accountNumber);
+			log('waiting: conflicting pending order', { orders: latestOrders.map(diagOrder) });
 			nextWatch = { ...watch, cancelRequested: true };
 			return;
 		}
 
 		if (!(await autoInvestStillEnabled(account.accountNumber))) {
 			await clearInFlight(account.accountNumber);
+			log('drop: disabled');
 			return;
 		}
 
@@ -540,9 +595,18 @@ async function submitWatchedReplacement(
 			'Day',
 			limitPrice,
 			AUTO_ORDER_TAG
-		).catch(() => null);
+		).catch((error: unknown) => {
+			log('submit error', { error: diagError(error) });
+			return null;
+		});
 		const confirmed = parseConfirmedSubmit(res);
 		await clearInFlight(account.accountNumber);
+		log(confirmed ? 'submitted' : 'submit unconfirmed', {
+			quantity,
+			limitPrice,
+			orderId: res?.data?.order?.id,
+			status: res?.data?.order?.status
+		});
 
 		if (!confirmed) {
 			await setUncertainOrder({
@@ -638,25 +702,49 @@ async function replaceCancelledWatch(
 	waitFirst: boolean
 ): Promise<AutoOrderWatch | null> {
 	const accountNumber = watch.accountNumber;
+	const acct = diagAccount(accountNumber);
+	const log = (message: string, details: Record<string, unknown> = {}) =>
+		diag('replace', message, { acct, orderId: watch.orderId, ...details });
 	let currentTabId = tabId;
+	let attempt = 0;
+	log('start', diagWatch(watch));
 	if (waitFirst) await waitForReplacementCheck();
 
 	while (true) {
-		if (stoppedDuringWatchPass(accountNumber)) return watch;
+		attempt += 1;
+		if (stoppedDuringWatchPass(accountNumber)) {
+			log('stop: stopped during pass');
+			return watch;
+		}
 		if (!(await hasPrivacyConsent())) return null;
-		if (!(await autoInvestStillEnabled(accountNumber)) || !isUsMarketHours()) return null;
-		if ((await getUncertainOrderMap())[accountNumber]) return watch;
+		if (!(await autoInvestStillEnabled(accountNumber)) || !isUsMarketHours()) {
+			log('drop: disabled or market closed', { marketOpen: isUsMarketHours() });
+			return null;
+		}
+		if ((await getUncertainOrderMap())[accountNumber]) {
+			log('stop: uncertain order');
+			return watch;
+		}
 
 		const twGet = createTabTwGet(currentTabId);
 		try {
 			const snapshot = await fetchAccountOrderSnapshot(twGet, accountNumber, watch.orderId, watchStartDate(watch));
 			if (snapshot && TERMINAL_ORDER_STATUSES.has(snapshot.status)) {
-				if (snapshot.status === 'Filled' || snapshot.status === 'Expired' || snapshot.status === 'Rejected') return null;
+				if (snapshot.status === 'Filled' || snapshot.status === 'Expired' || snapshot.status === 'Rejected') {
+					log('drop: order ended', { status: snapshot.status });
+					return null;
+				}
 				const remaining = remainingAfterFills(watch, snapshot.status, snapshot.filledQuantity, snapshot.remainingQuantity);
 				if (remaining !== null) {
-					if (remaining <= 0) return null;
+					if (remaining <= 0) {
+						log('drop: nothing remaining');
+						return null;
+					}
 					const nextPrice = replacementPriceFor(watch, quotes[watch.symbol], Date.now());
-					if (nextPrice === null) return null;
+					if (nextPrice === null) {
+						log('drop: no replacement price');
+						return null;
+					}
 					const refreshed = await fetchSingleAccountExcessCash(twGet, accountNumber, account.accountName);
 					if (refreshed.balancesKnown && refreshed.excessCashBalance !== null) {
 						const nextWatch = await submitWatchedReplacement(
@@ -667,14 +755,28 @@ async function replaceCancelledWatch(
 							nextPrice,
 							cashTickers
 						);
-						if (!nextWatch || nextWatch.orderId !== watch.orderId) return nextWatch;
+						if (!nextWatch || nextWatch.orderId !== watch.orderId) {
+							log('done', { nextOrderId: nextWatch?.orderId ?? null });
+							return nextWatch;
+						}
+					} else {
+						log('waiting: unknown balance', { attempt });
 					}
+				} else {
+					log('waiting: unknown remaining quantity', { attempt, snapshot });
 				}
+			} else {
+				log('waiting: cancellation not confirmed', { attempt, status: snapshot?.status ?? 'not found' });
 			}
-		} catch {
+		} catch (error) {
+			log('error', { attempt, error: diagError(error) });
 			const nextTabId = await findTastytradeTabId().catch(() => null);
-			if (nextTabId === null) return watch;
+			if (nextTabId === null) {
+				log('stop: no tastytrade tab');
+				return watch;
+			}
 			currentTabId = nextTabId;
+			setDiagTab(nextTabId);
 		}
 		await waitForReplacementCheck();
 	}
@@ -703,6 +805,7 @@ async function runAutoOrderWatchPass(
 	cashTickers: readonly string[]
 ): Promise<void> {
 	const watches = await enqueueCoordinator(() => getAutoOrderWatchMap());
+	diag('watch', 'pass', { count: Object.keys(watches).length });
 	const accountsByNumber = new Map(accounts.map((account) => [account.accountNumber, account]));
 	const twGet = createTabTwGet(tabId);
 	const twDelete = createTabTwDelete(tabId);
@@ -726,56 +829,94 @@ async function runAutoOrderWatchPass(
 			repriced: false,
 			cancelRequested: false
 		};
+		diag('watch', 'adopted live order', diagWatch(watches[live.accountNumber]));
 		changed = true;
 	}
 
 	for (const accountNumber of Object.keys(watches)) {
 		let watch = watches[accountNumber];
 		const account = accountsByNumber.get(accountNumber);
-		if (!account) continue;
+		const log = (message: string, details: Record<string, unknown> = {}) =>
+			diag('watch', message, { acct: diagAccount(accountNumber), orderId: watch.orderId, ...details });
+		if (!account) {
+			log('skip: account not found');
+			continue;
+		}
 
 		const live = liveOrders.find((order) => order.accountNumber === accountNumber && order.id === watch.orderId);
+		log('inspect', { watch: diagWatch(watch), live: live ? diagOrder(live) : null });
 		if (stoppedDuringWatchPass(accountNumber)) continue;
 		if (watch.stopped) {
 			try {
 				const next = await processStoppedWatch(tabId, watch, live);
+				log('stopped watch', { cleared: !next });
 				if (!next) delete watches[accountNumber];
 				else watches[accountNumber] = next;
 				if (next !== watch) changed = true;
-			} catch {
+			} catch (error) {
+				log('stopped watch error', { error: diagError(error) });
 				// Retry on the next watch alarm
 			}
 			continue;
 		}
 		let justCancelled = false;
 		if (live && !watch.cancelRequested) {
-			if (watch.repriced) continue;
+			if (watch.repriced) {
+				log('wait: already repriced');
+				continue;
+			}
 			const age = now - watch.submittedAt;
 			const naturalDue = age >= AUTO_ORDER_ONE_CENT_REPRICE_AFTER_MS;
 			const stepDue = age >= AUTO_ORDER_REPRICE_AFTER_MS;
-			if (!naturalDue && !stepDue) continue;
-			if (!(await autoInvestStillEnabled(accountNumber))) continue;
-			if (!isUsMarketHours()) continue;
-			if ((await getUncertainOrderMap())[accountNumber]) continue;
+			if (!naturalDue && !stepDue) {
+				log('wait: too soon', { ageSec: Math.round(age / 1000) });
+				continue;
+			}
+			if (!(await autoInvestStillEnabled(accountNumber))) {
+				log('skip: disabled');
+				continue;
+			}
+			if (!isUsMarketHours()) {
+				log('skip: market closed');
+				continue;
+			}
+			if ((await getUncertainOrderMap())[accountNumber]) {
+				log('skip: uncertain order');
+				continue;
+			}
 
 			const quote = quotes[watch.symbol];
-			if (!quote || quote.tradingHalted) continue;
-			if (!quoteIsFresh(quote.updatedAt, now)) continue;
-			if (!quoteSpreadAcceptable(quote.bid, quote.ask)) continue;
+			if (!quote || quote.tradingHalted) {
+				log('skip: quote missing or halted', { quote: diagQuote(quote) });
+				continue;
+			}
+			if (!quoteIsFresh(quote.updatedAt, now)) {
+				log('skip: stale quote', { quote: diagQuote(quote) });
+				continue;
+			}
+			if (!quoteSpreadAcceptable(quote.bid, quote.ask)) {
+				log('skip: spread too wide', { quote: diagQuote(quote) });
+				continue;
+			}
 
 			const naturalPrice = naturalDue
 				? autoInvestNaturalRepricePrice(watch.action, watch.currentLimitPrice, quote)
 				: null;
-			if (naturalPrice === null && !stepDue) continue;
+			if (naturalPrice === null && !stepDue) {
+				log('wait: no one-cent reprice available', { quote: diagQuote(quote), current: watch.currentLimitPrice });
+				continue;
+			}
 
 			const nextPrice = naturalPrice ?? autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
 			if (nextPrice === null) {
+				log('drop: no reprice');
 				delete watches[accountNumber];
 				changed = true;
 				continue;
 			}
 
 			try {
+				log('cancelling', { nextPrice, quote: diagQuote(quote) });
 				await cancelOrder(twDelete, accountNumber, watch.orderId);
 				watch = {
 					...watch,
@@ -784,7 +925,8 @@ async function runAutoOrderWatchPass(
 				};
 				watches[accountNumber] = watch;
 				changed = true;
-			} catch {
+			} catch (error) {
+				log('cancel failed', { error: diagError(error) });
 				continue;
 			}
 
@@ -806,10 +948,12 @@ async function runAutoOrderWatchPass(
 		let snapshot;
 		try {
 			snapshot = await fetchAccountOrderSnapshot(twGet, accountNumber, watch.orderId, watchStartDate(watch));
-		} catch {
+		} catch (error) {
+			log('lookup failed', { error: diagError(error) });
 			continue;
 		}
 
+		log('status', { status: snapshot?.status ?? 'not found' });
 		if (snapshot && PENDING_ORDER_STATUSES.has(snapshot.status)) continue;
 		if (!snapshot) continue;
 
@@ -1045,18 +1189,20 @@ async function stopAndCancelAutoOrders(scope: { accountNumber?: string; known?: 
 }
 
 async function checkAutoOrderWatches(): Promise<void> {
-	if (isChecking) return;
+	if (isChecking) return diag('watch', 'skip: another check is running');
 	isChecking = true;
 	try {
-		if (!(await hasPrivacyConsent())) return;
+		if (!(await hasPrivacyConsent())) return diag('watch', 'skip: no privacy consent');
 		const watches = await getAutoOrderWatchMap();
 		if (Object.keys(watches).length === 0) {
+			diag('watch', 'no watches');
 			await ensureWatchAlarm();
 			return;
 		}
 
 		const tabId = await findTastytradeTabId();
-		if (tabId === null) return;
+		if (tabId === null) return diag('watch', 'skip: no tastytrade tab');
+		setDiagTab(tabId);
 		const twGet = createTabTwGet(tabId);
 		const settings = await getAutoInvestSettings();
 		const accounts = await fetchAllAccountExcessCash(twGet);
@@ -1065,7 +1211,8 @@ async function checkAutoOrderWatches(): Promise<void> {
 			fetchAllLiveOrders(twGet, accounts, { strict: true, cashTickers: settings.cashTickers })
 		]);
 		await processAutoOrderWatches(tabId, accounts, quotes, liveOrders, settings.cashTickers);
-	} catch {
+	} catch (error) {
+		diag('watch', 'check failed', { error: diagError(error) });
 		// Retry on the next watch alarm
 	} finally {
 		isChecking = false;
@@ -1073,14 +1220,16 @@ async function checkAutoOrderWatches(): Promise<void> {
 }
 
 async function checkExcessCash(): Promise<void> {
-	if (isChecking) return;
+	if (isChecking) return diag('check', 'skip: another check is running');
 	isChecking = true;
 
 	try {
-		if (!(await hasPrivacyConsent())) return;
+		if (!(await hasPrivacyConsent())) return diag('check', 'skip: no privacy consent');
 
 		const tabId = await findTastytradeTabId();
-		if (tabId === null) return;
+		if (tabId === null) return diag('check', 'skip: no tastytrade tab');
+		setDiagTab(tabId);
+		diag('check', 'start');
 
 		const twGet = createTabTwGet(tabId);
 		let accounts: AccountExcessCash[];
@@ -1103,7 +1252,8 @@ async function checkExcessCash(): Promise<void> {
 			await reconcileUncertainOrders(twGet, accounts);
 			await processAutoOrderWatches(tabId, accounts, quotes, liveOrders, settings.cashTickers);
 			liveOrders = await fetchAllLiveOrders(twGet, accounts, { strict: true, cashTickers: settings.cashTickers });
-		} catch {
+		} catch (error) {
+			diag('check', 'failed', { error: diagError(error) });
 			return;
 		}
 
@@ -1124,12 +1274,36 @@ async function checkExcessCash(): Promise<void> {
 			const ticker = resolveCashTicker(accountTickers[key], settings.cashTickers);
 
 			if (isAutoInvest) {
-				if (!account.balancesKnown || account.excessCashBalance === null) continue;
-				if (!marketOpen) continue;
-				if (uncertain[key]) continue;
-				if (watches[key]) continue;
+				const skip = (reason: string, details: Record<string, unknown> = {}) =>
+					diag('check', `skip: ${reason}`, { acct: diagAccount(key), ...details });
+				diag('check', 'account', {
+					acct: diagAccount(key),
+					ticker,
+					excessCash: account.excessCashBalance,
+					cushion: settings.cashCushion,
+					quote: diagQuote(quotes[ticker])
+				});
+				if (!account.balancesKnown || account.excessCashBalance === null) {
+					skip('unknown balance');
+					continue;
+				}
+				if (!marketOpen) {
+					skip('market closed');
+					continue;
+				}
+				if (uncertain[key]) {
+					skip('uncertain order', { reason: uncertain[key].reason });
+					continue;
+				}
+				if (watches[key]) {
+					skip('active watch', { watch: diagWatch(watches[key]) });
+					continue;
+				}
 				const holdings = holdingsByAccount.get(key);
-				if (!holdings) continue;
+				if (!holdings) {
+					skip('holdings missing');
+					continue;
+				}
 				const proposal = computeAutoTradeProposal(
 					account,
 					quotes,
@@ -1140,6 +1314,7 @@ async function checkExcessCash(): Promise<void> {
 					settings.maxOrderNotional
 				);
 				if (proposal?.blocked) {
+					skip('proposal blocked', { reason: proposal.reason });
 					const lastWarnedAt = notified[blockedKey];
 					if (typeof lastWarnedAt !== 'number' || now - lastWarnedAt >= NOTIFY_REPEAT_INTERVAL_MS) {
 						notifyAutoTradeResult('Auto-trade needs review', 'An account needs a manual cash review.');
@@ -1149,13 +1324,37 @@ async function checkExcessCash(): Promise<void> {
 				}
 				delete notified[blockedKey];
 
-				if (!proposal || hasConflictingPendingOrder(liveOrders, key, proposal, settings.cashTickers)) continue;
+				if (!proposal) {
+					skip('no proposal');
+					continue;
+				}
+				if (hasConflictingPendingOrder(liveOrders, key, proposal, settings.cashTickers)) {
+					skip('conflicting pending order', { orders: liveOrders.filter((o) => o.accountNumber === key).map(diagOrder) });
+					continue;
+				}
 				const proposalQuote = quotes[proposal.symbol];
-				if (!proposalQuote || proposalQuote.tradingHalted) continue;
-				if (!quoteIsFresh(proposalQuote.updatedAt, now)) continue;
-				if (!quoteSpreadAcceptable(proposalQuote.bid, proposalQuote.ask)) continue;
+				if (!proposalQuote || proposalQuote.tradingHalted) {
+					skip('quote missing or halted', { quote: diagQuote(proposalQuote) });
+					continue;
+				}
+				if (!quoteIsFresh(proposalQuote.updatedAt, now)) {
+					skip('stale quote', { quote: diagQuote(proposalQuote) });
+					continue;
+				}
+				if (!quoteSpreadAcceptable(proposalQuote.bid, proposalQuote.ask)) {
+					skip('spread too wide', { quote: diagQuote(proposalQuote) });
+					continue;
+				}
 				const limitPrice = limitPriceFor(proposal, proposalQuote);
-				if (limitPrice === null || (await isAutoTradeLocked(key))) continue;
+				if (limitPrice === null) {
+					skip('no limit price');
+					continue;
+				}
+				if (await isAutoTradeLocked(key)) {
+					const lockedAt = (await getAutoTradeLocks())[key];
+					skip('cooldown', { remainingSec: Math.round((lockedAt + AUTO_TRADE_COOLDOWN_MS - Date.now()) / 1000) });
+					continue;
+				}
 				await executeAutoTrade(tabId, account, proposal, limitPrice, settings.cashTickers);
 				continue;
 			}
@@ -1172,6 +1371,10 @@ async function checkExcessCash(): Promise<void> {
 		}
 
 		await localSet(NOTIFIED_ACCOUNTS_STORAGE_KEY, notified);
+		diag('check', 'done', { accounts: accounts.length, autoInvest: Object.keys(autoInvest).length });
+	} catch (error) {
+		diag('check', 'failed', { error: diagError(error) });
+		throw error;
 	} finally {
 		isChecking = false;
 	}

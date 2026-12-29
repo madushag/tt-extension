@@ -5,6 +5,7 @@
 	const MSG_TW_API_GET = 'TW_API_GET';
 	const MSG_TW_API_POST = 'TW_API_POST';
 	const MSG_TW_API_DELETE = 'TW_API_DELETE';
+	const MSG_DIAG_LOG = 'DIAG_LOG';
 	const ACCOUNT_RE = '[A-Za-z0-9-]+';
 	const ORDER_ID_RE = '[A-Za-z0-9._-]+';
 
@@ -138,6 +139,10 @@
 	}
 
 	chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+		if (request?.type === MSG_DIAG_LOG) {
+			if (isTrustedSender(sender)) console.log(request.prefix, request.message, request.details);
+			return false;
+		}
 		const isGet = request?.type === MSG_TW_API_GET;
 		const isPost = request?.type === MSG_TW_API_POST;
 		const isDelete = request?.type === MSG_TW_API_DELETE;

@@ -7,7 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Changed
-- An Auto-Invest buy replacement now reduces its share count to fit above the cash cushion instead of being dropped.
 - Auto-Invest buys and idle-cash notifications now trigger above the configured cash cushion instead of a fixed $1,000. Buys require enough excess cash for at least one share.
 - When the bid and ask are one cent apart, an Auto-Invest order still unfilled after about a minute is replaced at the ask for buys or the bid for sells. All replacements are now submitted as soon as the cancellation is confirmed.
 - Stopping Auto-Invest, or turning it off for an account, now requests cancellation of its unfilled Auto-Invest orders and shows the result.
@@ -16,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Excess Cash estimate note under each account's balances. The same explanation remains in the Excess Cash tooltip.
 
 ### Fixed
+- An Auto-Invest buy replacement now reduces its share count to fit above the cash cushion instead of being dropped.
 - When the mid price falls between cents, Auto-Invest and the order ticket now round buys down and sells up.
 - The order ticket labels sell quotes correctly, subtracts fees from sell previews, and shows whether an order increases or reduces buying power.
 

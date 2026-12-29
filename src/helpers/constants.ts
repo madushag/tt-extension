@@ -11,6 +11,7 @@ export const MSG_CLEAR_LOCAL_DATA = 'CLEAR_LOCAL_DATA';
 export const MSG_GET_ORDER_COORDINATOR_STATE = 'GET_ORDER_COORDINATOR_STATE';
 export const MSG_GRANT_PRIVACY_CONSENT = 'GRANT_PRIVACY_CONSENT';
 export const MSG_MODULE_SHOWN = 'IPM_MODULE_SHOWN';
+export const MSG_DIAG_LOG = 'DIAG_LOG';
 export const TW_SITE_ORIGIN = 'https://my.tastytrade.com';
 export const ACCOUNT_ORDER_STORAGE_KEY = 'twAccountOrder';
 
