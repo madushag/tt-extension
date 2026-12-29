@@ -35,6 +35,7 @@ const cases = [
   { name: 'Existing cooldown lock', locked:true, expected: 0 },
   { name: 'Auto-Invest disabled', notEnabled:true, expected: 0 },
   { name: 'Unfilled buy on one-cent spread moves to ask', bid:'100.00', watch:{action:'Buy to Open',price:100}, expected: 1, expectedPrice:'100.01' },
+  { name: 'Buy replacement shrinks to fit the cushion', bid:'100.00', watch:{action:'Buy to Open',price:100,quantity:25}, expected: 1, expectedPrice:'100.01', expectedQuantity:19 },
   { name: 'Unfilled sell on one-cent spread moves to bid', bid:'100.00', watch:{action:'Sell to Close',price:100.01}, expected: 1, expectedPrice:'100.00' },
   { name: 'Unfilled order on wider spread waits', watch:{action:'Buy to Open',price:100}, expected: 0 },
   { name: 'Unfilled order under a minute waits', bid:'100.00', watch:{action:'Buy to Open',price:100,age:30_000}, expected: 0 },
@@ -49,10 +50,10 @@ for (const [i,c] of cases.entries()) {
     privacyConsent:{granted:true,policyVersion:1,grantedAt:Date.now()},
     autoInvestAccounts:c.notEnabled?{}:{[id]:true},
     ...(c.locked?{autoTradeLocks:{[id]:Date.now()}}:{}),
-    ...(c.watch?{autoOrderWatches:{[id]:{accountNumber:id,orderId:'WATCHED',symbol:'VBIL',action:c.watch.action,quantity:10,startLimitPrice:c.watch.price,currentLimitPrice:c.watch.price,submittedAt:Date.now()-(c.watch.age??90_000),repriced:false,cancelRequested:false}}}:{})
+    ...(c.watch?{autoOrderWatches:{[id]:{accountNumber:id,orderId:'WATCHED',symbol:'VBIL',action:c.watch.action,quantity:c.watch.quantity??10,startLimitPrice:c.watch.price,currentLimitPrice:c.watch.price,submittedAt:Date.now()-(c.watch.age??90_000),repriced:false,cancelRequested:false}}}:{})
   };
   let cancelled = false;
-  const watchedOrder = status => ({id:'WATCHED',status,price:c.watch.price.toFixed(2),source:'tw-cash-ext-auto',legs:[{symbol:'VBIL',action:c.watch.action,quantity:10,fills:[]}]});
+  const watchedOrder = status => ({id:'WATCHED',status,price:c.watch.price.toFixed(2),source:'tw-cash-ext-auto',legs:[{symbol:'VBIL',action:c.watch.action,quantity:c.watch.quantity??10,fills:[]}]});
   const sync = {twAutoInvestSettings:{frequencyPreset:'daily',customValue:30,customUnit:'minutes',cashCushion:500}};
   const mockSubmits = [], notices = [];
   let alarmListener, messageListener;
@@ -124,7 +125,7 @@ for (const [i,c] of cases.entries()) {
   }
   await sleep(30);
   const confirmed=notices.some(n=>/submitted/i.test(n.title)&&!/not submitted/i.test(n.title));
-  const priceOk=c.expectedPrice===undefined||mockSubmits[0]?.body?.price===c.expectedPrice;
+  const priceOk=(c.expectedPrice===undefined||mockSubmits[0]?.body?.price===c.expectedPrice)&&(c.expectedQuantity===undefined||mockSubmits[0]?.body?.legs?.[0]?.quantity===c.expectedQuantity);
   const pass=stopOk&&mockSubmits.length===c.expected&&priceOk&&(c.expectedConfirmed===undefined||confirmed===c.expectedConfirmed);
   const result={scenario:c.name,expectedMockSubmits:c.expected,actualMockSubmits:mockSubmits.length,pass};
   if(c.expectedConfirmed!==undefined){result.expectedConfirmed=c.expectedConfirmed;result.actualConfirmed=confirmed}

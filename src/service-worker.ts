@@ -438,28 +438,61 @@ async function submitWatchedReplacement(
 	if ((await getUncertainOrderMap())[account.accountNumber]) return watch;
 	if (account.excessCashBalance === null) return watch;
 
-	const dryRun = await dryRunEquityOrder(
-		twPost,
-		account.accountNumber,
-		watch.symbol,
-		quantity,
-		watch.action,
-		'Limit',
-		'Day',
-		limitPrice,
-		AUTO_ORDER_TAG
-	);
+	const settings = await getAutoInvestSettings();
+	const excessCash = account.excessCashBalance;
+	const isBuy = watch.action === 'Buy to Open';
+	const affordable = (fees: number) => Math.floor((excessCash - settings.cashCushion - fees) / limitPrice);
+	if (isBuy) {
+		quantity = Math.min(
+			quantity,
+			affordable(0),
+			settings.maxOrderQuantity,
+			Math.floor(settings.maxOrderNotional / limitPrice)
+		);
+		if (quantity <= 0) {
+			notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
+			return null;
+		}
+	}
+
+	const preview = () =>
+		dryRunEquityOrder(
+			twPost,
+			account.accountNumber,
+			watch.symbol,
+			quantity,
+			watch.action,
+			'Limit',
+			'Day',
+			limitPrice,
+			AUTO_ORDER_TAG
+		);
+	let dryRun = await preview();
 	if (hasBlockingWarnings(dryRun)) {
 		notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
 		return null;
 	}
 
-	const fees = dryRunFees(dryRun);
-	const projected = projectedCashAfterOrder(account.excessCashBalance, watch.action, quantity, limitPrice, fees);
-	const settings = await getAutoInvestSettings();
-	if (watch.action === 'Buy to Open' && projected < settings.cashCushion) {
-		notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
-		return null;
+	if (isBuy) {
+		const projectedWith = (fees: number) =>
+			projectedCashAfterOrder(excessCash, watch.action, quantity, limitPrice, fees);
+		const fees = dryRunFees(dryRun);
+		if (projectedWith(fees) < settings.cashCushion) {
+			quantity = Math.min(quantity - 1, affordable(fees));
+			if (quantity <= 0) {
+				notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
+				return null;
+			}
+			dryRun = await preview();
+			if (hasBlockingWarnings(dryRun)) {
+				notifyAutoTradeResult('Auto-trade not submitted', 'Dry-run returned warnings. Review the account manually.');
+				return null;
+			}
+			if (projectedWith(dryRunFees(dryRun)) < settings.cashCushion) {
+				notifyAutoTradeResult('Auto-trade not submitted', 'Projected cash would fall below the cash cushion after fees.');
+				return null;
+			}
+		}
 	}
 
 	let nextWatch: AutoOrderWatch | null = null;
