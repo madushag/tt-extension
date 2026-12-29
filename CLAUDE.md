@@ -27,7 +27,7 @@ Tests import compiled JavaScript from `dist/`, so rebuild after editing `src/` o
 
 To try the extension, load `dist/` as an unpacked extension at `chrome://extensions`.
 
-**Do not run `npm run package` unless asked.** It bumps the version, zips, and uploads to the Chrome Web Store (`npm run upload-webstore` also uploads; `--publish` submits for review). The zip step uses PowerShell `Compress-Archive`.
+**Do not run `npm run package` unless asked.** It bumps the version, zips, and uploads to the Chrome Web Store and submits for review (`npm run upload-webstore` also uploads; `--publish` submits for review). The zip step uses PowerShell `Compress-Archive`.
 
 ## Architecture
 
