@@ -118,8 +118,7 @@ for (const [i,c] of cases.entries()) {
     alarmListener({name:'auto-order-watch'});
   } else if(c.watch){
     alarmListener({name:'auto-order-watch'});
-    await sleep(30);
-    alarmListener({name:'auto-order-watch'});
+    await sleep(c.expected ? 1200 : 30);
   } else {
     alarmListener({name:alarmName});
   }

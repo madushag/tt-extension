@@ -5,6 +5,7 @@ import {
 	AUTO_INVEST_SETTINGS_STORAGE_KEY,
 	AUTO_ORDER_FAST_WATCH_PERIOD_MINUTES,
 	AUTO_ORDER_ONE_CENT_REPRICE_AFTER_MS,
+	AUTO_ORDER_REPLACE_DELAY_MS,
 	AUTO_ORDER_REPRICE_AFTER_MS,
 	AUTO_ORDER_TAG,
 	AUTO_ORDER_WATCH_ALARM_NAME,
@@ -54,6 +55,7 @@ import {
 	fetchAccountOrderSnapshot,
 	fetchAllAccountExcessCash,
 	fetchAllLiveOrders,
+	fetchSingleAccountExcessCash,
 	fetchSymbolPositions,
 	fetchTickerQuotes,
 	findTastytradeTabId,
@@ -470,7 +472,12 @@ async function submitWatchedReplacement(
 		}
 
 		await setInFlight(account.accountNumber, false);
-		const latestOrders = await fetchAllLiveOrders(twGet, [account], { strict: true, cashTickers });
+		const latestOrders = await fetchAllLiveOrders(twGet, [account], { strict: true, cashTickers }).catch(
+			async (error: unknown) => {
+				await clearInFlight(account.accountNumber);
+				throw error;
+			}
+		);
 		if (
 			hasConflictingPendingOrder(
 				latestOrders,
@@ -500,7 +507,7 @@ async function submitWatchedReplacement(
 			'Day',
 			limitPrice,
 			AUTO_ORDER_TAG
-		);
+		).catch(() => null);
 		const confirmed = parseConfirmedSubmit(res);
 		await clearInFlight(account.accountNumber);
 
@@ -585,6 +592,61 @@ async function processStoppedWatch(
 	return markWatchStopped(watch, true);
 }
 
+function waitForReplacementCheck(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, AUTO_ORDER_REPLACE_DELAY_MS));
+}
+
+async function replaceCancelledWatch(
+	tabId: number,
+	account: AccountExcessCash,
+	watch: AutoOrderWatch,
+	quotes: TickerQuotes,
+	cashTickers: readonly string[],
+	waitFirst: boolean
+): Promise<AutoOrderWatch | null> {
+	const accountNumber = watch.accountNumber;
+	let currentTabId = tabId;
+	if (waitFirst) await waitForReplacementCheck();
+
+	while (true) {
+		if (stoppedDuringWatchPass(accountNumber)) return watch;
+		if (!(await hasPrivacyConsent())) return null;
+		if (!(await autoInvestStillEnabled(accountNumber)) || !isUsMarketHours()) return null;
+		if ((await getUncertainOrderMap())[accountNumber]) return watch;
+
+		const twGet = createTabTwGet(currentTabId);
+		try {
+			const snapshot = await fetchAccountOrderSnapshot(twGet, accountNumber, watch.orderId, watchStartDate(watch));
+			if (snapshot && TERMINAL_ORDER_STATUSES.has(snapshot.status)) {
+				if (snapshot.status === 'Filled' || snapshot.status === 'Expired' || snapshot.status === 'Rejected') return null;
+				const remaining = remainingAfterFills(watch, snapshot.status, snapshot.filledQuantity, snapshot.remainingQuantity);
+				if (remaining !== null) {
+					if (remaining <= 0) return null;
+					const nextPrice = replacementPriceFor(watch, quotes[watch.symbol], Date.now());
+					if (nextPrice === null) return null;
+					const refreshed = await fetchSingleAccountExcessCash(twGet, accountNumber, account.accountName);
+					if (refreshed.balancesKnown && refreshed.excessCashBalance !== null) {
+						const nextWatch = await submitWatchedReplacement(
+							currentTabId,
+							refreshed,
+							watch,
+							remaining,
+							nextPrice,
+							cashTickers
+						);
+						if (!nextWatch || nextWatch.orderId !== watch.orderId) return nextWatch;
+					}
+				}
+			}
+		} catch {
+			const nextTabId = await findTastytradeTabId().catch(() => null);
+			if (nextTabId === null) return watch;
+			currentTabId = nextTabId;
+		}
+		await waitForReplacementCheck();
+	}
+}
+
 async function processAutoOrderWatches(
 	tabId: number,
 	accounts: AccountExcessCash[],
@@ -635,7 +697,7 @@ async function runAutoOrderWatchPass(
 	}
 
 	for (const accountNumber of Object.keys(watches)) {
-		const watch = watches[accountNumber];
+		let watch = watches[accountNumber];
 		const account = accountsByNumber.get(accountNumber);
 		if (!account) continue;
 
@@ -652,8 +714,8 @@ async function runAutoOrderWatchPass(
 			}
 			continue;
 		}
-		if (live) {
-			if (watch.cancelRequested) continue;
+		let justCancelled = false;
+		if (live && !watch.cancelRequested) {
 			if (watch.repriced) continue;
 			const age = now - watch.submittedAt;
 			const naturalDue = age >= AUTO_ORDER_ONE_CENT_REPRICE_AFTER_MS;
@@ -682,15 +744,29 @@ async function runAutoOrderWatchPass(
 
 			try {
 				await cancelOrder(twDelete, accountNumber, watch.orderId);
-				watches[accountNumber] = {
+				watch = {
 					...watch,
 					cancelRequested: true,
 					...(naturalPrice !== null ? { replacementLimitPrice: naturalPrice } : {})
 				};
+				watches[accountNumber] = watch;
 				changed = true;
 			} catch {
 				continue;
 			}
+
+			const cancelledWatch = watch;
+			await enqueueCoordinator(async () => {
+				if (!stoppedDuringWatchPass(accountNumber)) await setAutoOrderWatch(cancelledWatch);
+			});
+			justCancelled = true;
+		}
+
+		if (watch.cancelRequested) {
+			const nextWatch = await replaceCancelledWatch(tabId, account, watch, quotes, cashTickers, justCancelled);
+			if (nextWatch) watches[accountNumber] = nextWatch;
+			else delete watches[accountNumber];
+			changed = true;
 			continue;
 		}
 
@@ -710,52 +786,8 @@ async function runAutoOrderWatchPass(
 			continue;
 		}
 
-		if (!watch.cancelRequested) {
-			if (TERMINAL_ORDER_STATUSES.has(snapshot.status)) {
-				delete watches[accountNumber];
-				changed = true;
-			}
-			continue;
-		}
-
-		if (snapshot.status === 'Expired' || snapshot.status === 'Rejected') {
+		if (TERMINAL_ORDER_STATUSES.has(snapshot.status)) {
 			delete watches[accountNumber];
-			changed = true;
-			continue;
-		}
-
-		if (!TERMINAL_ORDER_STATUSES.has(snapshot.status) && snapshot.status !== 'Cancelled') continue;
-
-		const remaining = remainingAfterFills(watch, snapshot.status, snapshot.filledQuantity, snapshot.remainingQuantity);
-		if (remaining === null) continue;
-		if (remaining <= 0) {
-			delete watches[accountNumber];
-			changed = true;
-			continue;
-		}
-
-		if (!(await autoInvestStillEnabled(accountNumber)) || !isUsMarketHours()) {
-			delete watches[accountNumber];
-			changed = true;
-			continue;
-		}
-
-		const nextPrice = replacementPriceFor(watch, quotes[watch.symbol], now);
-		if (nextPrice === null) {
-			delete watches[accountNumber];
-			changed = true;
-			continue;
-		}
-
-		try {
-			const refreshedAccounts = await fetchAllAccountExcessCash(twGet);
-			const refreshed = refreshedAccounts.find((entry) => entry.accountNumber === accountNumber) ?? account;
-			const nextWatch = await submitWatchedReplacement(tabId, refreshed, watch, remaining, nextPrice, cashTickers);
-			if (nextWatch) watches[accountNumber] = nextWatch;
-			else delete watches[accountNumber];
-			changed = true;
-		} catch {
-			watches[accountNumber] = { ...watch, cancelRequested: true };
 			changed = true;
 		}
 	}
@@ -773,6 +805,7 @@ async function runAutoOrderWatchPass(
 			}
 			changed = true;
 		}
+		if (!(await hasPrivacyConsent())) return;
 		if (changed) await saveAutoOrderWatches(watches);
 		else await ensureWatchAlarm();
 	});
