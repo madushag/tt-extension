@@ -3,6 +3,8 @@ import {
 	ACCOUNT_TICKER_STORAGE_KEY,
 	AUTO_INVEST_ACCOUNTS_STORAGE_KEY,
 	AUTO_INVEST_SETTINGS_STORAGE_KEY,
+	AUTO_ORDER_FAST_WATCH_PERIOD_MINUTES,
+	AUTO_ORDER_ONE_CENT_REPRICE_AFTER_MS,
 	AUTO_ORDER_REPRICE_AFTER_MS,
 	AUTO_ORDER_TAG,
 	AUTO_ORDER_WATCH_ALARM_NAME,
@@ -40,6 +42,7 @@ import {
 } from './helpers/secure-storage.js';
 import { getAutoInvestSettings, getCheckIntervalMs, resolveCashTicker } from './helpers/settings.js';
 import {
+	autoInvestNaturalRepricePrice,
 	autoInvestRepricePrice,
 	cancelOrder,
 	computeAutoTradeProposal,
@@ -501,7 +504,8 @@ async function submitWatchedReplacement(
 				currentLimitPrice: limitPrice,
 				submittedAt: Date.now(),
 				repriced: true,
-				cancelRequested: false
+				cancelRequested: false,
+				replacementLimitPrice: undefined
 			};
 		}
 		notifyAutoTradeResult('Auto-trade submitted', 'A cash ETF order was accepted by the broker.');
@@ -512,6 +516,22 @@ async function submitWatchedReplacement(
 			});
 	});
 	return nextWatch;
+}
+
+function replacementPriceFor(watch: AutoOrderWatch, quote: TickerQuote | null | undefined, now: number): number | null {
+	const stored = watch.replacementLimitPrice;
+	if (typeof stored !== 'number' || !Number.isFinite(stored) || stored <= 0) {
+		return autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
+	}
+	if (
+		quote &&
+		!quote.tradingHalted &&
+		quoteIsFresh(quote.updatedAt, now) &&
+		quoteSpreadAcceptable(quote.bid, quote.ask)
+	) {
+		return autoInvestNaturalRepricePrice(watch.action, watch.currentLimitPrice, quote) ?? stored;
+	}
+	return stored;
 }
 
 async function processAutoOrderWatches(
@@ -555,7 +575,11 @@ async function processAutoOrderWatches(
 		const live = liveOrders.find((order) => order.accountNumber === accountNumber && order.id === watch.orderId);
 		if (live) {
 			if (watch.cancelRequested) continue;
-			if (watch.repriced || now - watch.submittedAt < AUTO_ORDER_REPRICE_AFTER_MS) continue;
+			if (watch.repriced) continue;
+			const age = now - watch.submittedAt;
+			const naturalDue = age >= AUTO_ORDER_ONE_CENT_REPRICE_AFTER_MS;
+			const stepDue = age >= AUTO_ORDER_REPRICE_AFTER_MS;
+			if (!naturalDue && !stepDue) continue;
 			if (!(await autoInvestStillEnabled(accountNumber))) continue;
 			if (!isUsMarketHours()) continue;
 			if ((await getUncertainOrderMap())[accountNumber]) continue;
@@ -565,7 +589,12 @@ async function processAutoOrderWatches(
 			if (!quoteIsFresh(quote.updatedAt, now)) continue;
 			if (!quoteSpreadAcceptable(quote.bid, quote.ask)) continue;
 
-			const nextPrice = autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
+			const naturalPrice = naturalDue
+				? autoInvestNaturalRepricePrice(watch.action, watch.currentLimitPrice, quote)
+				: null;
+			if (naturalPrice === null && !stepDue) continue;
+
+			const nextPrice = naturalPrice ?? autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
 			if (nextPrice === null) {
 				delete watches[accountNumber];
 				changed = true;
@@ -574,7 +603,11 @@ async function processAutoOrderWatches(
 
 			try {
 				await cancelOrder(twDelete, accountNumber, watch.orderId);
-				watches[accountNumber] = { ...watch, cancelRequested: true };
+				watches[accountNumber] = {
+					...watch,
+					cancelRequested: true,
+					...(naturalPrice !== null ? { replacementLimitPrice: naturalPrice } : {})
+				};
 				changed = true;
 			} catch {
 				continue;
@@ -628,7 +661,7 @@ async function processAutoOrderWatches(
 			continue;
 		}
 
-		const nextPrice = autoInvestRepricePrice(watch.action, watch.currentLimitPrice);
+		const nextPrice = replacementPriceFor(watch, quotes[watch.symbol], now);
 		if (nextPrice === null) {
 			delete watches[accountNumber];
 			changed = true;
@@ -841,14 +874,22 @@ async function ensureWatchAlarm(): Promise<void> {
 		return;
 	}
 
+	const now = Date.now();
+	const fast = Object.values(watches).some(
+		(watch) =>
+			!watch.repriced &&
+			(watch.cancelRequested || now - watch.submittedAt < AUTO_ORDER_REPRICE_AFTER_MS)
+	);
+	const periodInMinutes = fast ? AUTO_ORDER_FAST_WATCH_PERIOD_MINUTES : AUTO_ORDER_WATCH_PERIOD_MINUTES;
+
 	if (typeof chrome.alarms.get === 'function') {
 		const existing = await chrome.alarms.get(AUTO_ORDER_WATCH_ALARM_NAME);
-		if (existing?.periodInMinutes === AUTO_ORDER_WATCH_PERIOD_MINUTES) return;
+		if (existing?.periodInMinutes === periodInMinutes) return;
 	}
 
 	await chrome.alarms.create(AUTO_ORDER_WATCH_ALARM_NAME, {
-		delayInMinutes: AUTO_ORDER_WATCH_PERIOD_MINUTES,
-		periodInMinutes: AUTO_ORDER_WATCH_PERIOD_MINUTES
+		delayInMinutes: periodInMinutes,
+		periodInMinutes
 	});
 }
 

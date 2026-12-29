@@ -204,7 +204,7 @@ A green **✓** means estimated excess cash is zero or positive. A red **!** mea
 
 #### Balances and excess cash
 
-Each card lists **Cash Balance**, **Futures Overnight Margin**, and **Crypto Margin**. **Excess Cash (est.)** is cash minus those two margin amounts. The small note under it is a reminder that this is an estimate, not withdrawable cash.
+Each card lists **Cash Balance**, **Futures Overnight Margin**, and **Crypto Margin**. **Excess Cash (est.)** is cash minus those two margin amounts. Its help tooltip explains that this is an estimate, not withdrawable cash.
 
 #### Cash ETF holdings
 
@@ -300,7 +300,7 @@ If estimated excess cash is above $1,000, it may buy the selected cash ETF, leav
 
 #### Order type and size
 
-Automatic orders are Day Limit orders. Buys and sells start at the current mid. If the mid falls between cents, buys round down and sells round up. If an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stop all Auto-Invest prevents that replacement; it does not cancel an order already sent.
+Automatic orders are Day Limit orders. Buys and sells start at the current mid. If the mid falls between cents, buys round down and sells round up. If an automatic order is still unfilled after about a minute and the bid and ask are currently one cent apart, Cash Manager cancels the unfilled remainder and replaces it at the current ask for buys or the current bid for sells. This happens only when that price is more aggressive than the original order. Otherwise, if an automatic order is still unfilled after about an hour, Cash Manager cancels the unfilled remainder and replaces it one cent more aggressive: buys go up $0.01, sells go down $0.01. Quantity is also limited by the max quantity and max dollar amount in Settings. Stop all Auto-Invest prevents that replacement; it does not cancel an order already sent.
 
 ### Stopping it
 

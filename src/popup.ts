@@ -892,10 +892,6 @@ function renderAccountCard(
 			'excess-cash'
 		)
 	);
-	const estimateNote = document.createElement('div');
-	estimateNote.className = 'settings-hint';
-	estimateNote.textContent = 'Estimate: cash balance minus reported futures overnight and cryptocurrency margin. Not withdrawable cash.';
-	metricsGroup.appendChild(estimateNote);
 	card.appendChild(metricsGroup);
 
 	const uncertainEl = document.createElement('div');

@@ -33,7 +33,11 @@ const cases = [
   { name: 'Opt-out while cooldown lock is persisted', stopAfterLock:true, expected: 0 },
   { name: 'Missing broker order ID (no false success notification)', submitResponse:{data:{}}, expected: 1, expectedConfirmed:false },
   { name: 'Existing cooldown lock', locked:true, expected: 0 },
-  { name: 'Auto-Invest disabled', notEnabled:true, expected: 0 }
+  { name: 'Auto-Invest disabled', notEnabled:true, expected: 0 },
+  { name: 'Unfilled buy on one-cent spread moves to ask', bid:'100.00', watch:{action:'Buy to Open',price:100}, expected: 1, expectedPrice:'100.01' },
+  { name: 'Unfilled sell on one-cent spread moves to bid', bid:'100.00', watch:{action:'Sell to Close',price:100.01}, expected: 1, expectedPrice:'100.00' },
+  { name: 'Unfilled order on wider spread waits', watch:{action:'Buy to Open',price:100}, expected: 0 },
+  { name: 'Unfilled order under a minute waits', bid:'100.00', watch:{action:'Buy to Open',price:100,age:30_000}, expected: 0 }
 ];
 
 const sleep = ms => new Promise(r => setTimeout(r,ms));
@@ -42,8 +46,11 @@ for (const [i,c] of cases.entries()) {
   const local = {
     privacyConsent:{granted:true,policyVersion:1,grantedAt:Date.now()},
     autoInvestAccounts:c.notEnabled?{}:{[id]:true},
-    ...(c.locked?{autoTradeLocks:{[id]:Date.now()}}:{})
+    ...(c.locked?{autoTradeLocks:{[id]:Date.now()}}:{}),
+    ...(c.watch?{autoOrderWatches:{[id]:{accountNumber:id,orderId:'WATCHED',symbol:'VBIL',action:c.watch.action,quantity:10,startLimitPrice:c.watch.price,currentLimitPrice:c.watch.price,submittedAt:Date.now()-(c.watch.age??90_000),repriced:false,cancelRequested:false}}}:{})
   };
+  let cancelled = false;
+  const watchedOrder = status => ({id:'WATCHED',status,price:c.watch.price.toFixed(2),source:'tw-cash-ext-auto',legs:[{symbol:'VBIL',action:c.watch.action,quantity:10,fills:[]}]});
   const sync = {twAutoInvestSettings:{frequencyPreset:'daily',customValue:30,customUnit:'minutes',cashCushion:500}};
   const mockSubmits = [], notices = [];
   let alarmListener;
@@ -76,8 +83,10 @@ for (const [i,c] of cases.entries()) {
           if(path.endsWith('/balances')) return ok({data:{'account-number':id,'cash-balance':'2500','futures-overnight-margin-requirement':c.margin??'0','cryptocurrency-margin-requirement':'0'}});
           if(path.endsWith('/orders/live')){
             if(c.ordersError) throw new Error('Mock lookup error');
+            if(c.watch) return ok({data:{items:cancelled?[]:[watchedOrder('Live')]}});
             return ok(c.orders??{data:{items:[]}});
           }
+          if(c.watch && path.includes('/orders?')) return ok({data:{items:[watchedOrder(cancelled?'Cancelled':'Live')]}});
           if(path.endsWith('/positions')) return ok(c.positions??{data:{items:[]}});
           if(path.startsWith('/market-data/by-type')) return ok({data:{items:[{symbol:'VBIL',mark:'100',bid:c.bid??'99.99',ask:c.ask===null?null:'100.01'}]}});
           if(path.startsWith('/market-metrics')) return ok({data:{items:[]}});
@@ -89,12 +98,22 @@ for (const [i,c] of cases.entries()) {
             return ok(c.submitResponse??{data:{order:{id:'MOCK-CONFIRMED-ID',status:'Received'}}});
           }
         }
+        if(c.watch && request.type==='TW_API_DELETE' && request.path.endsWith('/orders/WATCHED')){
+          cancelled = true;
+          return ok({data:watchedOrder('Cancel Requested')});
+        }
         throw new Error('Unexpected mock request: '+JSON.stringify(request));
       }
     }
   };
   await import(pathToFileURL(resolve(dist,'service-worker.js')).href+'?probe='+i);
-  alarmListener({name:alarmName});
+  if(c.watch){
+    alarmListener({name:'auto-order-watch'});
+    await sleep(30);
+    alarmListener({name:'auto-order-watch'});
+  } else {
+    alarmListener({name:alarmName});
+  }
   await sleep(30);
   const confirmed=notices.some(n=>/submitted/i.test(n.title)&&!/not submitted/i.test(n.title));
   const priceOk=c.expectedPrice===undefined||mockSubmits[0]?.body?.price===c.expectedPrice;

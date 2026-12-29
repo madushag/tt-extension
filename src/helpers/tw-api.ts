@@ -182,6 +182,26 @@ export function autoInvestRepricePrice(action: TwOrderAction, startPrice: number
 	return rounded > 0 ? rounded : null;
 }
 
+export function quoteHasOneCentSpread(bid: number | null, ask: number | null): boolean {
+	if (bid === null || ask === null || !Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0) return false;
+	return Number(((ask - bid) * 100).toFixed(6)) === 1;
+}
+
+export function autoInvestNaturalRepricePrice(
+	action: TwOrderAction,
+	currentPrice: number,
+	quote: { bid: number | null; ask: number | null } | null | undefined
+): number | null {
+	if (!quote || !quoteHasOneCentSpread(quote.bid, quote.ask)) return null;
+	if (!Number.isFinite(currentPrice) || currentPrice <= 0) return null;
+	const isBuy = action === 'Buy to Open';
+	const cents = Number(((isBuy ? quote.ask : quote.bid) * 100).toFixed(6));
+	const next = (isBuy ? Math.ceil(cents) : Math.floor(cents)) / 100;
+	const current = roundPriceToCent(currentPrice);
+	if (next <= 0 || (isBuy ? next <= current : next >= current)) return null;
+	return next;
+}
+
 function executionPriceFor(
 	action: TwOrderAction,
 	quote: { bid: number | null; ask: number | null; mid: number | null } | null | undefined

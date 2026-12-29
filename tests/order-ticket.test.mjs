@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { dist, importDist } from './helpers.mjs';
 
-const { computeAutoTradeProposal, quoteMidPrice } = await importDist('helpers/tw-api.js');
+const { autoInvestNaturalRepricePrice, computeAutoTradeProposal, quoteHasOneCentSpread, quoteMidPrice } =
+	await importDist('helpers/tw-api.js');
 const { buyingPowerEffect, defaultOrderLimitPrice, estimateOrderTotals, orderEffectTag, orderTicketQuotes } =
 	await importDist('helpers/order-ticket.js');
 
@@ -47,6 +48,22 @@ describe('mid price rounding', () => {
 			assert.equal(quoteMidPrice(q, 'Buy to Open'), q.bid);
 			assert.equal(quoteMidPrice(q, 'Sell to Close'), q.ask);
 		}
+	});
+
+	it('reprices a one-cent spread to the ask for buys and the bid for sells', () => {
+		for (let cents = 5000; cents < 11000; cents += 1) {
+			const q = quote(cents / 100, (cents + 1) / 100);
+			assert.equal(quoteHasOneCentSpread(q.bid, q.ask), true);
+			assert.equal(autoInvestNaturalRepricePrice('Buy to Open', q.bid, q), q.ask);
+			assert.equal(autoInvestNaturalRepricePrice('Sell to Close', q.ask, q), q.bid);
+		}
+		const q = quote(75.52, 75.53);
+		assert.equal(autoInvestNaturalRepricePrice('Buy to Open', 75.53, q), null);
+		assert.equal(autoInvestNaturalRepricePrice('Sell to Close', 75.52, q), null);
+		assert.equal(quoteHasOneCentSpread(75.52, 75.54), false);
+		assert.equal(quoteHasOneCentSpread(75.52, 75.52), false);
+		assert.equal(quoteHasOneCentSpread(null, 75.53), false);
+		assert.equal(autoInvestNaturalRepricePrice('Buy to Open', 75.53, quote(75.52, 75.54)), null);
 	});
 
 	it('uses the side-aware mid in Auto-Invest proposals', () => {

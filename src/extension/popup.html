@@ -244,7 +244,7 @@
 						<input id="settings-max-notional" class="order-input" type="number" min="100" step="100" value="25000" />
 					</label>
 				</div>
-				<div class="settings-hint">Caps apply to automatic orders. Auto-Invest places Day Limit orders at mid during regular US market hours, using a fresh quote and a verified broker dry-run. Unfilled orders are checked for about an hour, then cancelled and replaced one cent more aggressive.</div>
+				<div class="settings-hint">Caps apply to automatic orders. Auto-Invest places Day Limit orders at mid during regular US market hours, using a fresh quote and a verified broker dry-run. When the bid and ask are one cent apart, an order unfilled after about a minute is cancelled and replaced at the ask for buys or the bid for sells. Otherwise, unfilled orders are checked for about an hour, then cancelled and replaced one cent more aggressive.</div>
 
 				<div class="order-actions">
 					<button id="settings-save" class="order-btn order-btn-confirm" type="submit">Save Settings</button>
@@ -317,7 +317,7 @@
 		<p class="consent-account" id="auto-invest-dialog-account"></p>
 		<p>Auto-Invest submits <strong>real, live orders</strong> in this account from the background, without asking you to confirm each order.</p>
 		<ul class="consent-list">
-			<li>Orders are Day Limit orders at the current mid for your target cash ETF. If still unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.</li>
+			<li>Orders are Day Limit orders at the current mid for your target cash ETF. When the bid and ask are one cent apart, an order still unfilled after about a minute is cancelled and replaced at the ask for buys or the bid for sells. Otherwise, if still unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.</li>
 			<li>It runs on your configured schedule whenever a logged-in tastytrade tab is open.</li>
 			<li>Risks include unexpected fills, wide spreads, margin interactions, API changes, and software bugs.</li>
 			<li>This setting stays on this device only. Use <strong>Stop all Auto-Invest</strong> to prevent new orders. Stop does not cancel orders already sent to the broker.</li>

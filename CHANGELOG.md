@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- When the bid and ask are one cent apart, an Auto-Invest order still unfilled after about a minute is cancelled and replaced at the ask for buys or the bid for sells.
+
+### Removed
+- The Excess Cash estimate note under each account's balances. The same explanation remains in the Excess Cash tooltip.
+
 ### Fixed
 - When the mid price falls between cents, Auto-Invest now rounds buys down and sells up instead of sometimes starting at the ask.
 - The order ticket now starts at the same rounded mid and labels sell quotes correctly.

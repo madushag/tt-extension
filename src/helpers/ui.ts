@@ -20,7 +20,7 @@ const HELP_TIPS: Record<string, { topic: string; text: string }> = {
 	},
 	'auto-invest-row': {
 		topic: 'Auto-Invest',
-		text: 'Turns automatic cash-ETF orders on or off for this account. Automatic orders start at mid. If unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.'
+		text: 'Turns automatic cash-ETF orders on or off for this account. Automatic orders start at mid. On a one-cent spread, an order unfilled after about a minute is replaced at the ask for buys or the bid for sells. Otherwise, if unfilled after about an hour, the remainder is cancelled and replaced one cent more aggressive.'
 	},
 	'buy-shares': {
 		topic: 'Buy shares',

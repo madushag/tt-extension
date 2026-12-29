@@ -46,7 +46,7 @@ It follows that nothing works without an open, logged-in tastytrade tab.
 ### Order submission
 
 - Manual orders are submitted from the UI (`popup.ts`, `box-tab.ts`); automatic orders from `src/service-worker.ts`. Both go through dry-run and then `parseConfirmedSubmit`.
-- The service worker runs two alarms: the periodic idle-cash check (notifications and Auto-Invest) and a watch on unfilled automatic orders, which cancels after about an hour and replaces the remainder one cent more aggressive, once.
+- The service worker runs two alarms: the periodic idle-cash check (notifications and Auto-Invest) and a watch on unfilled automatic orders, which cancels and replaces the remainder once: at the ask (buys) or bid (sells) after about a minute when the spread is one cent, otherwise one cent more aggressive after about an hour.
 - State changes that affect ordering (enable/stop Auto-Invest, resolve uncertain order, clear data, privacy consent) are sent as messages to the service worker, which serializes them with order submission through `enqueueCoordinator`.
 - A submit response without an order ID and status is recorded as an *uncertain order* and blocks further automatic orders for that account until reconciled.
 - Auto-Invest re-checks that it is still enabled around each await, and takes a per-account cooldown lock and in-flight record before submitting. Preserve these checks when changing that flow.
