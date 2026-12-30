@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- The SPX Box review now shows the expiration date, the matching Treasury yield, the interest earned or paid after fees, and the rate at your limit price.
+
+### Changed
+- SPX Box review legs are labeled by strike and type, such as "7000 Call", and Estimated BP Effect now says whether buying power is reduced or increased.
+- SPX Box review amounts now carry red debit and green credit tags, matching the cash-ETF order ticket.
+
+### Fixed
+- Pending and open SPX boxes missing from the option chain now use a DTE that matches tastytrade's count.
+
 ## [0.5.0] - 2026-12-29
 
 ### Changed

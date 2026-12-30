@@ -343,6 +343,46 @@ export function remainingCalendarDte(expirationDate: string, today = getTodayDat
 	return Math.round((end - start) / 86_400_000);
 }
 
+// Fallback DTE shifted by the offset tastytrade applies to the same root (AM-settled SPX counts one day fewer).
+export function brokerAlignedDte(
+	expirationDate: string,
+	root: string,
+	expirations: readonly SpxExpiration[],
+	today = getTodayDateKey()
+): number | null {
+	const calendarDte = remainingCalendarDte(expirationDate, today);
+	if (calendarDte === null) return null;
+
+	const counts = new Map<number, number>();
+	for (const exp of expirations) {
+		if (exp.root !== root) continue;
+		const sample = remainingCalendarDte(exp.date, today);
+		if (sample === null) continue;
+		const offset = sample - exp.dte;
+		counts.set(offset, (counts.get(offset) ?? 0) + 1);
+	}
+
+	let offset = root === 'SPX' ? 1 : 0;
+	let best = 0;
+	for (const [candidate, count] of counts) {
+		if (count > best) {
+			offset = candidate;
+			best = count;
+		}
+	}
+	return calendarDte - offset;
+}
+
+export function boxDte(
+	expirationDate: string,
+	root: string,
+	expirations: readonly SpxExpiration[],
+	today = getTodayDateKey()
+): number | null {
+	const match = expirations.find((entry) => entry.date === expirationDate && entry.root === root);
+	return match ? match.dte : brokerAlignedDte(expirationDate, root, expirations, today);
+}
+
 function isBuyAction(action: string): boolean {
 	return action.startsWith('Buy');
 }

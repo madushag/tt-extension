@@ -1,7 +1,6 @@
 import {
 	AUTO_INVEST_TICKER,
 	BOX_BENCHMARK_TICKER_STORAGE_KEY,
-	BOX_CONTRACT_MULTIPLIER,
 	BOX_DEFAULT_TARGET_FACE,
 	BOX_MIN_DTE,
 	BOX_ORDER_TAG,
@@ -10,6 +9,7 @@ import {
 import {
 	boxMarkPrice,
 	boxPositionPnl,
+	boxDte,
 	buildBoxOrder,
 	computeBoxPricing,
 	detectBoxOrder,
@@ -24,7 +24,6 @@ import {
 	isStrikeInRange,
 	matchOpenBoxes,
 	priceForAnnualRate,
-	remainingCalendarDte,
 	roundToTick,
 	selectBoxStrikes,
 	submitBoxOrder
@@ -40,6 +39,7 @@ import {
 	findTastytradeTabId,
 	TwAuthError
 } from './helpers/tw-api.js';
+import { boxPreviewRows, boxSummaryRows, type BoxReviewRow } from './helpers/box-review.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
 import { getAutoInvestSettings, resolveCashTicker } from './helpers/settings.js';
@@ -494,6 +494,12 @@ function setPrice(price: number): void {
 	syncRateFromPrice();
 }
 
+function appendReviewRows(parent: HTMLElement, rows: BoxReviewRow[]): void {
+	for (const row of rows) {
+		parent.appendChild(createOrderDetailRow(row.label, row.value, row.suffix, row.suffixClass));
+	}
+}
+
 function renderSummary(): void {
 	if (!els) return;
 	els.summary.innerHTML = '';
@@ -503,39 +509,19 @@ function renderSummary(): void {
 	const qty = getQuantity();
 	if (!exp || !legs || qty <= 0) return;
 
-	const width = legs.upper.strike - legs.lower.strike;
-	const faceValue = width * BOX_CONTRACT_MULTIPLIER * qty;
-	const direction = getDirection();
-	const rateLabel = direction === 'borrow' ? 'borrow rate' : 'lend yield';
-	const { mid, natural } = state.pricing;
-	const priceText = (value: number | null): string =>
-		value === null ? 'Unavailable' : `${value.toFixed(2)} · ${formatPercent(impliedAnnualRate(value, width, exp.dte))} ${rateLabel}`;
-
-	const strikesText = `${legs.lower.strike} / ${legs.upper.strike}`;
-	const roundStrikes = isRoundStrike(legs.lower.strike) && isRoundStrike(legs.upper.strike);
-	const bracketsSpot = state.spot !== null && legs.lower.strike < state.spot && state.spot < legs.upper.strike;
-
-	els.summary.appendChild(createOrderDetailRow('Strikes', `${strikesText} (width ${width})`));
-	els.summary.appendChild(createOrderDetailRow('Face Value at Expiry', formatCurrency(faceValue)));
-	els.summary.appendChild(createOrderDetailRow('Contracts', `${qty * 4} (${qty} × 4 legs)`));
-	els.summary.appendChild(createOrderDetailRow('Days to Expiry', `${exp.dte} (${exp.root} ${exp.settlementType})`));
-	els.summary.appendChild(createOrderDetailRow('Mid', priceText(mid)));
-	els.summary.appendChild(createOrderDetailRow('Natural', priceText(natural)));
-
-	const price = getPrice();
-	if (price > 0) {
-		const cashNow = price * BOX_CONTRACT_MULTIPLIER * qty;
-		els.summary.appendChild(
-			createOrderDetailRow(direction === 'borrow' ? 'Cash Received Now' : 'Cash Paid Now', formatCurrency(cashNow))
-		);
-	}
-
-	if (!roundStrikes) {
-		els.summary.appendChild(createOrderDetailRow('Tip', 'Round (★) strikes usually quote tighter'));
-	}
-	if (!bracketsSpot) {
-		els.summary.appendChild(createOrderDetailRow('Tip', 'Strikes should bracket SPX spot'));
-	}
+	appendReviewRows(
+		els.summary,
+		boxSummaryRows({
+			expiration: exp,
+			legs,
+			quantity: qty,
+			direction: getDirection(),
+			pricing: state.pricing,
+			price: getPrice(),
+			spot: state.spot,
+			treasuryCurve: state.treasuryCurve
+		})
+	);
 }
 
 function buildCurrentOrder(): CurrentBoxOrder | null {
@@ -579,49 +565,23 @@ async function runDryRun(): Promise<boolean> {
 		const latest = buildCurrentOrder();
 		if (seq !== dryRunSeq || isSubmitting || !latest || orderKey(latest) !== key) return false;
 
-		const feesRaw = result.data?.['fee-calculation']?.['total-fees'];
-		const parsedFees = feesRaw ? Math.abs(Number.parseFloat(feesRaw)) : 0;
-		const fees = Number.isFinite(parsedFees) ? parsedFees : 0;
-		const bpRaw = result.data?.['buying-power-effect']?.['change-in-buying-power'];
-		const direction = getDirection();
-		const effectiveRate = effectiveAnnualRate(
-			current.price,
-			fees,
-			current.width,
-			current.quantity,
-			current.expiration.dte,
-			direction
-		);
-
 		els.preview.innerHTML = '';
 		els.preview.className = 'order-preview';
 
 		const details = document.createElement('div');
 		details.className = 'order-details';
-		for (const leg of current.order.legs) {
-			details.appendChild(createOrderDetailRow(leg.action, `${leg.quantity} × ${leg.symbol}`));
-		}
-		details.appendChild(
-			createOrderDetailRow(
-				'Limit',
-				`${current.price.toFixed(2)} ${current.order['price-effect']}`,
-				current.order['time-in-force'],
-				'order-detail-label'
-			)
+		appendReviewRows(
+			details,
+			boxPreviewRows({
+				order: current.order,
+				price: current.price,
+				width: current.width,
+				quantity: current.quantity,
+				dte: current.expiration.dte,
+				direction: getDirection(),
+				result
+			})
 		);
-		details.appendChild(createOrderDetailRow('Est. Fees', formatCurrency(fees)));
-		details.appendChild(
-			createOrderDetailRow(
-				direction === 'borrow' ? 'Borrow Rate incl. Fees' : 'Lend Yield incl. Fees',
-				formatPercent(effectiveRate)
-			)
-		);
-		if (bpRaw !== undefined) {
-			const bpNum = Math.abs(Number.parseFloat(bpRaw));
-			details.appendChild(
-				createOrderDetailRow('Estimated BP Effect', Number.isFinite(bpNum) ? formatCurrency(bpNum) : bpRaw)
-			);
-		}
 		els.preview.appendChild(details);
 
 		for (const warning of result.data?.warnings ?? []) {
@@ -741,9 +701,7 @@ function boxTitle(row: OpenBoxRow): string {
 }
 
 function dteForExpiration(expiration: string, root: string): number | null {
-	const match = state.expirations.find((entry) => entry.date === expiration && entry.root === root);
-	if (match) return match.dte;
-	return remainingCalendarDte(expiration);
+	return boxDte(expiration, root, state.expirations);
 }
 
 function renderOpenBoxes(rows: OpenBoxRow[]): void {

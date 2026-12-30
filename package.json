@@ -14,7 +14,7 @@
     "build": "rimraf dist && tsc && node scripts/copy-static.mjs && npm test",
     "package": "npm run build && node scripts/bump-minor.mjs && npm run build && node scripts/zip-webstore.mjs && node scripts/upload-webstore.mjs --publish",
     "upload-webstore": "node scripts/upload-webstore.mjs",
-    "test": "node --test tests/box-math.test.mjs tests/box-detection.test.mjs tests/order-safety.test.mjs tests/cash-path.test.mjs tests/order-ticket.test.mjs && node auto-invest-release-probes.mjs dist",
+    "test": "node --test tests/box-math.test.mjs tests/box-detection.test.mjs tests/box-review.test.mjs tests/order-safety.test.mjs tests/cash-path.test.mjs tests/order-ticket.test.mjs && node auto-invest-release-probes.mjs dist",
     "clean": "rimraf dist"
   }
 }
