@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 - Cash Allocations now shows each account's tastytrade icon, with the same shape and color, next to its name.
 - The SPX Box review now shows the expiration date, the matching Treasury yield, the interest earned or paid after fees, and the rate at your limit price.
