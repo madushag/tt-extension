@@ -7,6 +7,7 @@ import { dist, importDist } from './helpers.mjs';
 
 const { parseConfirmedSubmit, validateDryRunResponse, validateMultiLegOrderBody, TwSchemaError } =
 	await importDist('helpers/tw-validate.js');
+const { createTabTwPost, isBrokerRejection } = await importDist('helpers/tw-api.js');
 
 const validDryRun = {
 	data: {
@@ -68,6 +69,26 @@ describe('order safety', () => {
 				}),
 			TwSchemaError
 		);
+	});
+});
+
+describe('failed submits', () => {
+	async function failureFor(response) {
+		globalThis.chrome = { tabs: { sendMessage: async () => response } };
+		return createTabTwPost(1)('/accounts/ABC/orders', {}).catch((error) => error);
+	}
+
+	it('counts an explicit refusal as a rejection', async () => {
+		for (const status of [400, 401, 403, 404, 422, 429]) {
+			assert.equal(isBrokerRejection(await failureFor({ ok: false, status })), true, String(status));
+		}
+	});
+
+	it('treats every other failure as an unknown outcome', async () => {
+		for (const status of [0, 408, 500, 502, 503, 504]) {
+			assert.equal(isBrokerRejection(await failureFor({ ok: false, status })), false, String(status));
+		}
+		assert.equal(isBrokerRejection(await failureFor(undefined)), false);
 	});
 });
 

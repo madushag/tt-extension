@@ -39,7 +39,8 @@ import {
 	getNotifiedAccounts,
 	getUncertainOrders,
 	localRemove,
-	localSet
+	localSet,
+	setUncertainOrder
 } from './helpers/secure-storage.js';
 import { getAutoInvestSettings, getCheckIntervalMs, resolveCashTicker } from './helpers/settings.js';
 import {
@@ -62,6 +63,7 @@ import {
 	findTastytradeTabId,
 	getTodayDateKey,
 	hasBlockingWarnings,
+	isBrokerRejection,
 	isUsMarketHours,
 	projectedCashAfterOrder,
 	quoteIsFresh,
@@ -153,12 +155,6 @@ async function setAutoTradeLock(accountNumber: string): Promise<void> {
 	}
 	locks[accountNumber] = now;
 	await localSet(AUTO_TRADE_LOCKS_STORAGE_KEY, locks);
-}
-
-async function setUncertainOrder(record: UncertainOrderRecord): Promise<void> {
-	const current = await getUncertainOrderMap();
-	current[record.accountNumber] = record;
-	await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, current);
 }
 
 async function setInFlight(accountNumber: string, dispatched: boolean): Promise<void> {
@@ -366,7 +362,11 @@ async function executeAutoTrade(
 				'Day',
 				limitPrice,
 				AUTO_ORDER_TAG
-			);
+			).catch((error: unknown) => {
+				if (isBrokerRejection(error)) throw error;
+				diag('order', 'submit error', { acct, error: diagError(error) });
+				return null;
+			});
 			const confirmed = parseConfirmedSubmit(res);
 			await clearInFlight(account.accountNumber);
 			diag('order', confirmed ? 'submitted' : 'submit unconfirmed', {
@@ -401,7 +401,7 @@ async function executeAutoTrade(
 					limitPrice,
 					source: AUTO_ORDER_TAG.source,
 					recordedAt: Date.now(),
-					reason: 'Broker response did not include a confirmed order ID and status'
+					reason: 'The broker did not confirm an order ID and status'
 				});
 				notifyAutoTradeResult(
 					'Auto-trade status unknown',

@@ -15,3 +15,28 @@ export function distUrl(relativePath) {
 export async function importDist(relativePath) {
 	return import(distUrl(relativePath));
 }
+
+/** An in-memory chrome.storage area backed by `data`. */
+export function makeStore(data, touch = () => {}) {
+	const list = (keys) => (Array.isArray(keys) ? keys : [keys]);
+	return {
+		async get(keys) {
+			touch();
+			const out = {};
+			for (const key of list(keys)) if (key in data) out[key] = structuredClone(data[key]);
+			return out;
+		},
+		async set(values) {
+			touch();
+			Object.assign(data, structuredClone(values));
+		},
+		async remove(keys) {
+			touch();
+			for (const key of list(keys)) delete data[key];
+		},
+		async clear() {
+			touch();
+			for (const key of Object.keys(data)) delete data[key];
+		}
+	};
+}

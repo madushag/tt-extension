@@ -78,6 +78,22 @@ export class TwAuthError extends Error {
 	}
 }
 
+/** tastytrade answered and refused the request. */
+export class TwRejectedError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'TwRejectedError';
+	}
+}
+
+/**
+ * True when a failed submit certainly placed no order. Any other failure (no response,
+ * network error, timeout, server error) leaves the outcome unknown.
+ */
+export function isBrokerRejection(error: unknown): boolean {
+	return error instanceof TwRejectedError || error instanceof TwAuthError;
+}
+
 export { TwSchemaError };
 
 export type TwGet = <T>(path: string) => Promise<T>;
@@ -148,7 +164,9 @@ export function createTabTwPost(tabId: number): TwPost {
 		}
 
 		if (!response.ok) {
-			throw new Error(extractApiErrorMessage(response));
+			const rejected = response.status >= 400 && response.status < 500 && response.status !== 408;
+			const message = extractApiErrorMessage(response);
+			throw rejected ? new TwRejectedError(message) : new Error(message);
 		}
 
 		return response.body as T;
@@ -351,7 +369,7 @@ export function getTodayDateKey(now = new Date()): string {
 }
 
 export function quoteIsFresh(updatedAt: number | null, now = Date.now()): boolean {
-	if (updatedAt === null) return true;
+	if (updatedAt === null) return false;
 	return now - updatedAt <= QUOTE_MAX_AGE_MS && updatedAt - now <= 60_000;
 }
 

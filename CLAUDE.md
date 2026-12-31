@@ -6,7 +6,7 @@ Cash Manager for tastytrade (unofficial) is a Manifest V3 Chrome extension (Chro
 
 ## Commands
 
-Requires Node.js 22+. There is no linter.
+Requires Node.js 22.22.2+, 24.15+, or 26+. There is no linter.
 
 ```bash
 npm run build      # clean, tsc, copy static files into dist/, then run all tests

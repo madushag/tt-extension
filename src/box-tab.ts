@@ -37,10 +37,12 @@ import {
 	fetchAllLiveOrders,
 	fetchTickerQuotes,
 	findTastytradeTabId,
+	isBrokerRejection,
 	TwAuthError
 } from './helpers/tw-api.js';
 import { boxPreviewRows, boxSummaryRows, type BoxReviewRow } from './helpers/box-review.js';
 import { parseConfirmedSubmit } from './helpers/tw-validate.js';
+import { getUncertainOrders, setUncertainOrder } from './helpers/secure-storage.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
 import { getAutoInvestSettings, resolveCashTicker } from './helpers/settings.js';
 import { fetchTreasuryCurve, treasuryYieldForDte, type TreasuryCurve } from './helpers/treasury.js';
@@ -991,10 +993,31 @@ async function submitOrder(): Promise<void> {
 	const twPost = createTabTwPost(state.tabId);
 	renderPreviewMessage('Re-checking and submitting box order...');
 	try {
+		if ((await getUncertainOrders())[accountNumber]) {
+			renderPreviewMessage(
+				'An unconfirmed order is still open for this account. Mark it reconciled on Cash Allocations before submitting again.',
+				'error'
+			);
+			return;
+		}
 		await dryRunBoxOrder(twPost, accountNumber, order);
-		const res = await submitBoxOrder(twPost, accountNumber, order);
+		const res = await submitBoxOrder(twPost, accountNumber, order).catch((error: unknown) => {
+			if (isBrokerRejection(error)) throw error;
+			return null;
+		});
 		const confirmed = parseConfirmedSubmit(res);
 		if (!confirmed) {
+			const [leg] = order.legs;
+			await setUncertainOrder({
+				accountNumber,
+				symbol: leg.symbol,
+				action: leg.action,
+				quantity: leg.quantity,
+				limitPrice: snapshot.order.price,
+				source: BOX_ORDER_TAG.source,
+				recordedAt: Date.now(),
+				reason: 'The broker did not confirm an order ID and status'
+			});
 			renderPreviewMessage('Broker did not confirm an order ID. Status is unknown; do not resubmit until reconciled.', 'error');
 			return;
 		}

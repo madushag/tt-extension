@@ -9,6 +9,7 @@ import {
 	SENSITIVE_LOCAL_STORAGE_KEYS,
 	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './constants.js';
+import type { UncertainOrderRecord } from '../types/tw.js';
 
 const DB_NAME = 'tw-cash-secure-storage';
 const STORE_NAME = 'keys';
@@ -202,6 +203,11 @@ export async function getAutoTradeLocks(): Promise<Record<string, number>> {
 
 export async function getUncertainOrders<T>(): Promise<Record<string, T>> {
 	return localGet<Record<string, T>>(UNCERTAIN_ORDERS_STORAGE_KEY, {});
+}
+
+export async function setUncertainOrder(record: UncertainOrderRecord): Promise<void> {
+	const current = await getUncertainOrders<UncertainOrderRecord>();
+	await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, { ...current, [record.accountNumber]: record });
 }
 
 export async function getInFlightOrders(): Promise<Record<string, { startedAt: number; dispatched: boolean }>> {

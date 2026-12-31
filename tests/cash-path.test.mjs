@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { importDist } from './helpers.mjs';
 
-const { computeAutoTradeProposal, fetchAllLiveOrders, quoteIsFresh, quoteSpreadAcceptable } =
+const { computeAutoTradeProposal, fetchAllLiveOrders, fetchTickerQuotes, quoteIsFresh, quoteSpreadAcceptable } =
 	await importDist('helpers/tw-api.js');
 
 const account = {
@@ -58,9 +58,43 @@ describe('cash path', () => {
 		const now = Date.now();
 		assert.equal(quoteIsFresh(now, now), true);
 		assert.equal(quoteIsFresh(now - 16 * 60 * 1000, now), false);
+		assert.equal(quoteIsFresh(now + 2 * 60 * 1000, now), false);
+		assert.equal(quoteIsFresh(null, now), false);
 		assert.equal(quoteSpreadAcceptable(99.5, 100.5), true);
 		assert.equal(quoteSpreadAcceptable(90, 110), false);
 		assert.equal(quoteSpreadAcceptable(null, 100), false);
+	});
+
+	it('reads the field names tastytrade returns for a quote', async () => {
+		// Trimmed from a real /market-data/by-type response.
+		const item = {
+			symbol: 'VBIL',
+			'instrument-type': 'Equity',
+			bid: '75.53',
+			ask: '75.58',
+			mid: '75.555',
+			mark: '75.54',
+			last: '75.54',
+			'is-trading-halted': false,
+			'updated-at': '2026-12-31T03:14:50.154Z'
+		};
+		const parse = async (changes) => {
+			const get = async (path) => ({
+				data: { items: path.startsWith('/market-data/') ? [{ ...item, ...changes }] : [] }
+			});
+			return (await fetchTickerQuotes(get, ['VBIL'], { strict: true })).VBIL;
+		};
+
+		assert.deepEqual(await parse(), {
+			price: 75.54,
+			bid: 75.53,
+			mid: 75.555,
+			ask: 75.58,
+			dividendYield: null,
+			updatedAt: Date.parse('2026-12-31T03:14:50.154Z'),
+			tradingHalted: false
+		});
+		assert.equal((await parse({ 'is-trading-halted': true })).tradingHalted, true);
 	});
 
 	it('parses multi-leg live orders and keeps every leg', async () => {

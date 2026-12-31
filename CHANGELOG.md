@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - Pending and open SPX boxes missing from the option chain now use a DTE that matches tastytrade's count.
+- Auto-Invest now treats a quote with no readable timestamp as stale, so it does not start or reprice an order from it.
+- A submit that fails without a clear answer from tastytrade now marks the account as having an unconfirmed order, for Auto-Invest and manual orders. An order tastytrade explicitly rejects does not.
+- The SPX Box ticket now records an unconfirmed submit, and does not submit while the account has one.
 
 ## [0.5.0] - 2026-12-29
 

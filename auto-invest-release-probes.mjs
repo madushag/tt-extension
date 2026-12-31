@@ -91,7 +91,7 @@ for (const [i,c] of cases.entries()) {
           }
           if(c.watch && path.includes('/orders?')) return ok({data:{items:[watchedOrder(cancelled?'Cancelled':'Live')]}});
           if(path.endsWith('/positions')) return ok(c.positions??{data:{items:[]}});
-          if(path.startsWith('/market-data/by-type')) return ok({data:{items:[{symbol:'VBIL',mark:'100',bid:c.bid??'99.99',ask:c.ask===null?null:'100.01'}]}});
+          if(path.startsWith('/market-data/by-type')) return ok({data:{items:[{symbol:'VBIL',mark:'100',bid:c.bid??'99.99',ask:c.ask===null?null:'100.01','updated-at':new Date().toISOString()}]}});
           if(path.startsWith('/market-metrics')) return ok({data:{items:[]}});
         }
         if(request.type==='TW_API_POST'){

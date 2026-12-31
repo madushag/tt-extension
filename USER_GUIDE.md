@@ -328,7 +328,7 @@ Each account waits at least **15 minutes** before Auto-Invest submits another or
 
 #### Unconfirmed submissions
 
-If tastytrade does not return a confirmed order ID and status, Cash Manager records the result as unknown. Further orders for that account stay blocked until broker data confirms the order, or you mark it reconciled.
+If tastytrade does not return a confirmed order ID and status, or the submission fails without a clear answer, Cash Manager records the result as unknown. Further orders for that account stay blocked until broker data confirms the order, or you mark it reconciled.
 
 #### Dry-run check
 

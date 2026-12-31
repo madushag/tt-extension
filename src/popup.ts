@@ -18,7 +18,6 @@ import {
 	MSG_SET_AUTO_INVEST,
 	MSG_STOP_ALL_AUTO_INVEST,
 	TW_SITE_ORIGIN,
-	UNCERTAIN_ORDERS_STORAGE_KEY
 } from './helpers/constants.js';
 import { hasPrivacyConsent } from './helpers/privacy.js';
 import { initSupportNudge, maybeShowSupportNudge, recordSupportAction } from './helpers/support-nudge.js';
@@ -29,6 +28,7 @@ import {
 	getAccountTickers as readAccountTickers,
 	getAutoInvestAccounts as readAutoInvestAccounts,
 	getUncertainOrders,
+	setUncertainOrder,
 	localSet
 } from './helpers/secure-storage.js';
 import {
@@ -54,6 +54,7 @@ import {
 	fetchTickerQuotes,
 	fetchTodayFilledOrders,
 	findTastytradeTabId,
+	isBrokerRejection,
 	submitEquityOrder,
 	TwAuthError
 } from './helpers/tw-api.js';
@@ -809,21 +810,21 @@ function renderOrderPanel(
 				snapshot.timeInForce,
 				snapshot.price,
 				MANUAL_ORDER_TAG
-			);
+			).catch((error: unknown) => {
+				if (isBrokerRejection(error)) throw error;
+				return null;
+			});
 			const confirmed = parseConfirmedSubmit(res);
 			if (!confirmed) {
-				await localSet(UNCERTAIN_ORDERS_STORAGE_KEY, {
-					...uncertain,
-					[account.accountNumber]: {
-						accountNumber: account.accountNumber,
-						symbol,
-						action,
-						quantity: snapshot.qty,
-						limitPrice: snapshot.price,
-						source: MANUAL_ORDER_TAG.source,
-						recordedAt: Date.now(),
-						reason: 'Broker response did not include a confirmed order ID and status'
-					} satisfies UncertainOrderRecord
+				await setUncertainOrder({
+					accountNumber: account.accountNumber,
+					symbol,
+					action,
+					quantity: snapshot.qty,
+					limitPrice: snapshot.price,
+					source: MANUAL_ORDER_TAG.source,
+					recordedAt: Date.now(),
+					reason: 'The broker did not confirm an order ID and status'
 				});
 				previewEl.className = 'order-preview order-preview-error';
 				previewEl.textContent = 'Broker did not confirm an order ID. Status is unknown; do not resubmit until reconciled.';

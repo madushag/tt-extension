@@ -85,7 +85,7 @@ npm install
 npm run build
 ```
 
-The build requires Node.js 22 or later. Load the generated `dist/` folder as an unpacked extension at `chrome://extensions` with **Developer mode** enabled. Build from the exact release commit you intend to distribute. The MIT `LICENSE` file is copied into `dist/`.
+The build requires Node.js 22.22.2 or later in the 22 line, 24.15 or later in the 24 line, or 26 or later. Load the generated `dist/` folder as an unpacked extension at `chrome://extensions` with **Developer mode** enabled. Build from the exact release commit you intend to distribute. The MIT `LICENSE` file is copied into `dist/`.
 
 `npm run package` builds, bumps the version, zips `cash-manager-v<version>.zip`, then uploads that zip to the Chrome Web Store and submits it for review. One-time setup:
 
