@@ -11,6 +11,7 @@
 
 	const GET_RULES = [
 		{ re: /^\/customers\/me\/accounts$/, query: [] },
+		{ re: /^\/preferences$/, query: ['namespaces[]'] },
 		{ re: new RegExp(`^/accounts/${ACCOUNT_RE}/balances$`), query: ['currency'] },
 		{ re: new RegExp(`^/accounts/${ACCOUNT_RE}/positions$`), query: ['include-closed-positions', 'symbol', 'underlying-symbol'] },
 		{ re: new RegExp(`^/accounts/${ACCOUNT_RE}/orders/live$`), query: ['status', 'status[]', 'page-offset', 'per-page'] },

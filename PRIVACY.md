@@ -1,6 +1,6 @@
 # Privacy Policy — Cash Manager for tastytrade (Unofficial)
 
-**Last updated:** December 28, 2026  
+**Last updated:** December 30, 2026  
 **Publisher:** Madusha Gamage  
 **Contact:** madusha.gamage@gmail.com
 
@@ -10,7 +10,7 @@ Cash Manager for tastytrade (Unofficial) is a free, open-source Chrome extension
 
 The extension processes information necessary to provide its features, including:
 
-- Brokerage account numbers and account display names.
+- Brokerage account numbers, account display names, account types, and the account icon colors chosen in tastytrade. Icon colors are read from tastytrade's account preferences to display matching icons and are not stored.
 - Cash balances, reported margin requirements, positions, dividends, market quotes, and estimated yields.
 - Order history, order previews, order identifiers and statuses, and order details such as symbols, quantities, prices, and order actions.
 - User-selected preferences, account ordering, Auto-Invest consent, and trading safeguards.

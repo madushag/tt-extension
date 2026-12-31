@@ -1,4 +1,5 @@
 import { initBoxTab, loadBoxTab } from './box-tab.js';
+import { createAccountIcon, fetchAccountIconColors, resolveAccountIcons, type AccountIcon } from './helpers/account-icon.js';
 import { detectBoxOrder } from './helpers/box-api.js';
 import { createHelpLink, createOrderDetailRow, formatCurrency, formatKnownCurrency, isMissingReceiverError, wireHelpTips } from './helpers/ui.js';
 import {
@@ -103,6 +104,7 @@ const cardRefreshers = new Map<string, () => void>();
 const dividendRowUpdaters = new Map<string, (year: number) => void>();
 let selectedDividendYear = new Date().getFullYear();
 let savedAccountOrder: string[] = [];
+let accountIcons = new Map<string, AccountIcon>();
 let lastViewData: CashViewData | null = null;
 
 function isSameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
@@ -900,6 +902,8 @@ function renderAccountCard(
 			: 'No margin used — in good standing';
 
 	titleGroup.appendChild(gripEl);
+	const accountIcon = accountIcons.get(account.accountNumber);
+	if (accountIcon) titleGroup.appendChild(createAccountIcon(accountIcon));
 	titleGroup.appendChild(nameEl);
 	titleGroup.appendChild(badgeEl);
 
@@ -1613,13 +1617,15 @@ async function loadBalances(): Promise<void> {
 		}
 
 		const twGet = createTabTwGet(tabId);
-		const [accounts, autoInvestMap, accountTickerMap, settings] = await Promise.all([
+		const [accounts, autoInvestMap, accountTickerMap, settings, iconColors] = await Promise.all([
 			fetchAllAccountExcessCash(twGet),
 			getAutoInvestAccounts(),
 			getAccountTickers(),
 			getAutoInvestSettings(),
+			fetchAccountIconColors(twGet),
 			loadSavedAccountOrder()
 		]);
+		accountIcons = resolveAccountIcons(accounts, iconColors);
 		const quotes = await fetchTickerQuotes(twGet, settings.cashTickers);
 		const [liveOrders, filledTrades, holdingsByAccount, dividendsByAccount] = await Promise.all([
 			fetchAllLiveOrders(twGet, accounts, { cashTickers: settings.cashTickers }),

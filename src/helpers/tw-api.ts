@@ -738,6 +738,7 @@ async function fetchAccountBalance(account: TwAccountSummary, twGet: TwGet): Pro
 	return {
 		accountNumber,
 		accountName,
+		accountType: account['account-type-name'],
 		cashBalance,
 		futuresOvernightMargin,
 		cryptoMargin,

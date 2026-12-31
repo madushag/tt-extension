@@ -196,6 +196,47 @@ body {
 	color: #a1a1aa;
 }
 
+.account-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+}
+
+.account-icon svg {
+	width: 12px;
+	height: 12px;
+	fill: currentColor;
+}
+
+.account-icon-red {
+	color: #e55480;
+	background-color: #ff367738;
+}
+
+.account-icon-purple {
+	color: #aa69e9;
+	background-color: #a13dff40;
+}
+
+.account-icon-orange {
+	color: #d86733;
+	background-color: #ff580533;
+}
+
+.account-icon-blue {
+	color: #428dc9;
+	background-color: #1294ff33;
+}
+
+.account-icon-yellow {
+	color: #f3ca56;
+	background-color: #ffb80921;
+}
+
 .account-name {
 	font-size: 14px;
 	font-weight: 600;

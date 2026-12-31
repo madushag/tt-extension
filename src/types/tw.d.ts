@@ -27,6 +27,7 @@ export interface TwBalanceResponse {
 export interface AccountExcessCash {
 	accountNumber: string;
 	accountName: string;
+	accountType?: string;
 	cashBalance: number | null;
 	futuresOvernightMargin: number | null;
 	cryptoMargin: number | null;
